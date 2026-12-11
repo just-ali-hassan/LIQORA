@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "references": [
+    { "path": "../../packages/contracts" },
+    { "path": "../../packages/storage" },
+    { "path": "../../packages/analysis-engine" },
+    { "path": "../../packages/risk-engine" },
+    { "path": "../../packages/execution" }
+  ],
+  "include": ["src/**/*.ts"]
+}

@@ -1,0 +1,12 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/contracts" },
+    { "path": "packages/storage" },
+    { "path": "packages/analysis-engine" },
+    { "path": "packages/risk-engine" },
+    { "path": "packages/execution" },
+    { "path": "apps/backend" },
+    { "path": "apps/web" }
+  ]
+}

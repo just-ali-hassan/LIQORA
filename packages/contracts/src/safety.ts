@@ -1,0 +1,114 @@
+import { z } from 'zod';
+import { DecimalStringSchema, UtcMsSchema } from './common.js';
+import { DataProvenanceSchema } from './provenance.js';
+
+/**
+ * Operating mode state machine (`ARCHITECTURE.md §11.1`).
+ */
+export const OperatingModeSchema = z.enum(['SIGNAL', 'APPROVAL', 'TURBO']);
+export type OperatingMode = z.infer<typeof OperatingModeSchema>;
+
+/**
+ * Physically isolated risk scopes (`DATABASE.md §6.7`).
+ */
+export const RiskScopeSchema = z.enum(['PAPER', 'LIVE']);
+export type RiskScope = z.infer<typeof RiskScopeSchema>;
+
+/**
+ * System health watchdog aggregate states (`ARCHITECTURE.md §12`).
+ */
+export const WatchdogStatusSchema = z.enum(['OK', 'DEGRADED', 'CRITICAL']);
+export type WatchdogStatus = z.infer<typeof WatchdogStatusSchema>;
+
+/**
+ * AI provider chain availability states (`ARCHITECTURE.md §9`).
+ */
+export const AiStatusSchema = z.enum(['GEMINI_READY', 'OLLAMA_FALLBACK', 'DETERMINISTIC_ONLY']);
+export type AiStatus = z.infer<typeof AiStatusSchema>;
+
+/**
+ * Persisted safety & risk window state (`risk_state` table, `DATABASE.md §6.7`).
+ */
+export const RiskStateSchema = z.object({
+  scope: RiskScopeSchema,
+  emergencyStopEngaged: z.boolean(),
+  emergencyStopReason: z.string().nullable(),
+  emergencyStopAtUtcMs: UtcMsSchema.nullable(),
+  closeOpenPositionsOnStop: z.boolean(),
+  dailyRealizedPnl: DecimalStringSchema,
+  dailyLossPct: z.number(),
+  dailyTradeCount: z.number().int().nonnegative(),
+  dailyWindowDateUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weeklyRealizedPnl: DecimalStringSchema,
+  weeklyLossPct: z.number(),
+  weeklyWindowStartUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  consecutiveLosses: z.number().int().nonnegative(),
+  tiltLocked: z.boolean(),
+  tiltLockReason: z.string().nullable(),
+  tiltCooldownUntilUtcMs: UtcMsSchema.nullable(),
+  updatedUtcMs: UtcMsSchema,
+});
+export type RiskState = z.infer<typeof RiskStateSchema>;
+
+/**
+ * Authoritative bootstrap safety payload (`GET /api/v1/system/status`, `API.md §6.1`).
+ */
+export const SystemStatusSchema = z.object({
+  mode: OperatingModeSchema,
+  liveTradingEnabled: z.boolean(),
+  autoTradingGate: z.boolean(),
+  emergencyStop: z.object({
+    engaged: z.boolean(),
+    closeOpenPositionsOnStop: z.boolean(),
+  }),
+  watchdog: z.object({
+    status: WatchdogStatusSchema,
+    storageIntegrity: z.enum(['OK', 'CRITICAL']),
+    aiStatus: AiStatusSchema,
+  }),
+  feeds: z.record(z.string(), DataProvenanceSchema),
+  lanModeEnabled: z.boolean(),
+});
+export type SystemStatus = z.infer<typeof SystemStatusSchema>;
+
+/**
+ * Detailed health diagnostics (`GET /api/v1/system/health`).
+ */
+export const SystemHealthSchema = z.object({
+  status: WatchdogStatusSchema,
+  sqliteQuickCheck: z.string(),
+  auditChainValid: z.boolean(),
+  auditCheckedRows: z.number().int().nonnegative(),
+  auditLastSeq: z.number().int().nonnegative(),
+  ringBufferKeys: z.number().int().nonnegative(),
+  uptimeSec: z.number().nonnegative(),
+});
+export type SystemHealth = z.infer<typeof SystemHealthSchema>;
+
+/**
+ * Server-enforced asymmetric disarm confirmation (`POST /api/v1/safety/emergency-stop/disarm`).
+ */
+export const DisarmEmergencyStopRequestSchema = z.object({
+  confirmationPhrase: z.literal('DISARM'),
+  reason: z.string().trim().min(3).max(500),
+});
+export type DisarmEmergencyStopRequest = z.infer<typeof DisarmEmergencyStopRequestSchema>;
+
+/**
+ * Operating mode change request (`POST /api/v1/safety/mode`).
+ */
+export const ModeChangeRequestSchema = z.object({
+  targetMode: OperatingModeSchema,
+  confirmationPhrase: z.enum(['ENABLE', 'TURBO']).optional(),
+});
+export type ModeChangeRequest = z.infer<typeof ModeChangeRequestSchema>;
+
+/**
+ * Tilt override request (`POST /api/v1/safety/tilt/override`).
+ */
+export const TiltOverrideRequestSchema = z.object({
+  scope: RiskScopeSchema,
+  confirmationPhrase: z.literal('OVERRIDE_TILT'),
+  reason: z.string().trim().min(10).max(500),
+});
+export type TiltOverrideRequest = z.infer<typeof TiltOverrideRequestSchema>;

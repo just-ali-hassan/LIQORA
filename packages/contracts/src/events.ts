@@ -1,0 +1,85 @@
+import { z } from 'zod';
+import { UlidSchema, UtcMsSchema } from './common.js';
+
+/**
+ * Discriminated event types flowing through the internal Event Bus & audit log
+ * (`ARCHITECTURE.md §5`, `DATABASE.md §6.7`, `AUTHENTICATION_AND_SECURITY.md §3.3`).
+ */
+export const AuditEventTypeSchema = z.enum([
+  'CandleUpdated',
+  'CandleClosed',
+  'FeedHealthChanged',
+  'OverlaysComputed',
+  'SetupDetected',
+  'SetupGraded',
+  'AiExplanationReady',
+  'AiDegraded',
+  'OrderIntentCreated',
+  'RiskEvaluated',
+  'OrderAwaitingApproval',
+  'OrderUserApproved',
+  'OrderUserRejected',
+  'OrderApprovalExpired',
+  'OrderRequested',
+  'OrderAcknowledged',
+  'OrderFilled',
+  'OrderRejectedByBroker',
+  'OrderStateUnknown',
+  'PositionClosed',
+  'TiltLockEngaged',
+  'TiltOverrideUsed',
+  'EmergencyStopEngaged',
+  'EmergencyStopReleased',
+  'ModeChanged',
+  'LiveGateChanged',
+  'WatchdogStatusChanged',
+  'AlertDispatched',
+  'SettingsUpdated',
+  'SessionCreated',
+  'AllSessionsRevoked',
+  'AuthLockoutTriggered',
+  'SystemError',
+]);
+export type AuditEventType = z.infer<typeof AuditEventTypeSchema>;
+
+/**
+ * Typed internal Event Bus envelope (`ARCHITECTURE.md §5`).
+ */
+export const LiqoraEventEnvelopeSchema = z.object({
+  eventId: UlidSchema,
+  type: AuditEventTypeSchema,
+  seq: z.number().int().positive(),
+  occurredAtUtc: UtcMsSchema,
+  source: z.string().min(1),
+  correlationId: z.string().nullable(),
+  payload: z.record(z.string(), z.unknown()),
+});
+export type LiqoraEventEnvelope = z.infer<typeof LiqoraEventEnvelopeSchema>;
+
+/**
+ * Persisted row from `audit_events` (`DATABASE.md §6.7`).
+ */
+export const AuditEventRecordSchema = z.object({
+  seq: z.number().int().positive(),
+  eventId: UlidSchema,
+  eventType: AuditEventTypeSchema,
+  occurredUtcMs: UtcMsSchema,
+  source: z.string().min(1),
+  correlationId: z.string().nullable(),
+  payloadJson: z.string(),
+  prevHash: z.string().min(1),
+  eventHash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type AuditEventRecord = z.infer<typeof AuditEventRecordSchema>;
+
+/**
+ * Result of full SHA-256 hash-chain verification (`API.md §5.10`, `MCP_CONNECTION.md §6`).
+ */
+export const AuditVerifyResultSchema = z.object({
+  valid: z.boolean(),
+  checkedRows: z.number().int().nonnegative(),
+  lastSeq: z.number().int().nonnegative(),
+  brokenAtSeq: z.number().int().positive().nullable(),
+  reason: z.string().nullable(),
+});
+export type AuditVerifyResult = z.infer<typeof AuditVerifyResultSchema>;

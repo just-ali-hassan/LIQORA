@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "context7": {
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp@1.0.14"]
+    },
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@0.12.0"]
+    },
+    "liqora-dev-sqlite": {
+      "command": "npx",
+      "args": ["-y", "mcp-sqlite-readonly@0.4.2", "--db", "./.tmp/dev-liqora.db"]
+    }
+  }
+}
