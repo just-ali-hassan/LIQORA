@@ -1,0 +1,688 @@
+# LIQORA — Database & Local Storage Specification
+
+**Document Version:** 1.0  
+**Status:** Approved Baseline (Pre-Implementation)  
+**Related Specs:** [PRD.md](./PRD.md) | [ARCHITECTURE.md](./ARCHITECTURE.md) | [DESIGN.md](./DESIGN.md)
+
+---
+
+## 1. Purpose & Persistence Principles
+
+This document defines the SQLite database schema, precision rules, physical table isolation, immutability triggers, retention schedule, online backup policy, and boot integrity verification for **LIQORA**.
+
+### Core Persistence Principles
+1. **Local-First & Outside Git:** All runtime databases, disk attachments, and backups reside outside the repository under `LIQORA_DATA_DIR`.
+2. **Strict UTC Storage:** Every timestamp column (`*_utc_ms`) stores UTC epoch milliseconds (`INTEGER`). Timezone conversions (`America/New_York`, `Asia/Karachi`) happen strictly in display/session calculation layers.
+3. **Mock Data Never Persisted:** Only finalized closed candles from verified adapters are written to `candles`. Mock candles are deterministically regenerated in memory from fixed seeds.
+4. **Zero Secrets in SQLite:** API keys, broker secrets, LLM keys, and plaintext PINs/passphrases are never written to SQLite (see `AUTHENTICATION_AND_SECURITY.md`).
+5. **Physical Paper vs. Live Isolation:** Paper trading (`paper_*`) and live execution (`live_*`) occupy physically separate table families—preventing cross-contamination by construction.
+6. **Tamper-Evident Immutability:** `audit_events` and `strategy_versions` are protected by SQLite `BEFORE UPDATE` and `BEFORE DELETE` triggers plus cryptographic hash chaining.
+
+---
+
+## 2. Data Directory Layout & OS Defaults
+
+Runtime data location is configured via `LIQORA_DATA_DIR` (resolved outside the workspace):
+
+| OS | Default `LIQORA_DATA_DIR` Path |
+| :--- | :--- |
+| **Windows (Primary)** | `%LOCALAPPDATA%\LIQORA\` |
+| **macOS** | `~/Library/Application Support/LIQORA/` |
+| **Linux** | `${XDG_DATA_HOME:-~/.local/share}/liqora/` |
+
+```text
+<LIQORA_DATA_DIR>/
+├── liqora.db                 # Primary SQLite database (WAL mode)
+├── liqora.db-wal             # Write-ahead log
+├── liqora.db-shm             # Shared-memory index
+├── attachments/
+│   └── YYYY/
+│       └── MM/
+│           └── <ULID>.png    # Validated PNG/WebP journal screenshots
+└── backups/
+    ├── daily/
+    │   └── liqora-YYYY-MM-DD.db
+    └── pre-migration/
+        └── liqora-v<N>-<UTC>.db
+```
+
+---
+
+## 3. SQLite Engine Configuration & Mandatory Pragmas
+
+Every connection opened by `packages/storage` (`better-sqlite3`) immediately executes the following pragmas before any query or migration runs:
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA synchronous = FULL;
+PRAGMA busy_timeout = 5000;
+```
+
+| Pragma | Purpose |
+| :--- | :--- |
+| `journal_mode = WAL` | Enables concurrent non-blocking reads alongside single-writer commits. |
+| `foreign_keys = ON` | Enforces referential integrity across all foreign keys and cascades. |
+| `synchronous = FULL` | Guarantees durability against unexpected desktop power loss or OS crash. |
+| `busy_timeout = 5000` | Waits up to `5,000 ms` on transient SQLite lock contention instead of failing immediately. |
+
+---
+
+## 4. Data Types, Precision & Identifier Conventions
+
+| Domain Value | SQLite Type | Precision / Format Rule |
+| :--- | :--- | :--- |
+| **Entity IDs** | `TEXT` | 26-character Crockford Base32 **ULID** (time-sortable, URL- and filename-safe). |
+| **Timestamps** | `INTEGER` | UTC epoch milliseconds (`*_utc_ms`). Never local timezone strings. |
+| **Candle OHLC** | `INTEGER` | Scaled integer: `Math.round(price * 10^price_scale)` using `instruments.price_scale`. Exact, compact, zero float drift. |
+| **Candle Volume** | `TEXT` | Canonical decimal string (overflow guard preventing high-volume crypto pairs from exceeding `Number.MAX_SAFE_INTEGER`). |
+| **Order / Fill / Risk Money & Qty** | `TEXT` | Canonical fixed-precision decimal string normalized to instrument `tick_size` / `step_size` (matches Risk Engine `payloadHash`). |
+| **Analytics Ratios & Percentages** | `REAL` | IEEE-754 float strictly for derived metrics (`win_rate`, `max_drawdown_pct`, `rr_ratio`, `profit_factor`). |
+| **Structured Payloads** | `TEXT` | UTF-8 JSON validated via Zod schemas in `packages/contracts` before persistence. |
+
+---
+
+## 5. Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    instruments ||--o{ candles : "stores closed bars"
+    strategies ||--o{ strategy_versions : "owns immutable versions"
+    strategy_versions ||--o{ signals : "generates"
+    strategy_versions ||--o{ backtest_runs : "evaluated in"
+    backtest_runs ||--o{ backtest_trades : "records"
+
+    paper_accounts ||--o{ paper_orders : "places"
+    paper_accounts ||--o{ paper_positions : "holds"
+    paper_orders ||--o{ paper_fills : "executes"
+    paper_orders ||--o| paper_positions : "opens"
+    signals ||--o{ paper_orders : "triggers optionally"
+
+    live_accounts ||--o{ live_orders : "places"
+    live_accounts ||--o{ live_positions : "holds"
+    approval_requests ||--o| live_orders : "authorizes"
+    live_orders ||--o{ live_fills : "executes"
+    live_orders ||--o| live_positions : "opens"
+    signals ||--o{ approval_requests : "proposes"
+    signals ||--o{ live_orders : "triggers in turbo"
+
+    signals ||--o{ journal_entries : "linked to"
+    paper_positions ||--o{ journal_entries : "reviewed in"
+    live_positions ||--o{ journal_entries : "reviewed in"
+    journal_entries ||--o{ attachments : "stores screenshots"
+```
+
+*(Isolated state tables `risk_state`, `settings`, `audit_events`, and `schema_migrations` operate as global system ledgers without foreign-key coupling to mutable trading entities.)*
+
+---
+
+## 6. Schema Reference
+
+### 6.1 Market Reference & Verified Candles
+
+#### `instruments`
+Stores instrument metadata, scaling precision, and session calendar rules so `priceScale` and scheduled closure logic are never hardcoded or silently mismatched.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `provider` | `TEXT` | `NOT NULL, CHECK(provider != 'mock')` | Verified provider ID (e.g., `binance-public`, `exness-mt5`) |
+| `symbol` | `TEXT` | `NOT NULL` | Normalized symbol (e.g., `BTCUSDT`, `XAUUSD`) |
+| `asset_class` | `TEXT` | `NOT NULL, CHECK(asset_class IN ('CRYPTO','FOREX','METAL','INDEX','COMMODITY'))` | Asset category |
+| `price_scale` | `INTEGER` | `NOT NULL, CHECK(price_scale >= 0 AND price_scale <= 12)` | Decimal exponent for candle OHLC scaling |
+| `qty_scale` | `INTEGER` | `NOT NULL, CHECK(qty_scale >= 0 AND qty_scale <= 12)` | Decimal exponent for quantity formatting |
+| `tick_size` | `TEXT` | `NOT NULL` | Canonical decimal string (e.g., `0.01`) |
+| `step_size` | `TEXT` | `NOT NULL` | Canonical decimal string (e.g., `0.0001`) |
+| `session_profile` | `TEXT` | `NOT NULL` | Calendar identifier (`CRYPTO_24_7`, `FX_NY_5PM`, `CME_INDEX`, etc.) |
+| `is_watchlist` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_watchlist IN (0,1))` | Default UI watchlist toggle |
+| `is_enabled` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK(is_enabled IN (0,1))` | Instrument whitelist flag |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last metadata sync timestamp |
+
+- **Primary Key:** `PRIMARY KEY (provider, symbol)`
+
+#### `candles`
+Stores finalized closed candles from verified providers only.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `provider` | `TEXT` | `NOT NULL, CHECK(provider != 'mock')` | Verified provider ID |
+| `symbol` | `TEXT` | `NOT NULL` | Instrument symbol |
+| `tf` | `TEXT` | `NOT NULL, CHECK(tf IN ('15m','1h','4h','1D'))` | Candle timeframe |
+| `open_time_utc_ms` | `INTEGER` | `NOT NULL` | Bar open UTC epoch ms |
+| `close_time_utc_ms` | `INTEGER` | `NOT NULL, CHECK(close_time_utc_ms > open_time_utc_ms)` | Bar close UTC epoch ms |
+| `open_scaled` | `INTEGER` | `NOT NULL` | `round(open * 10^price_scale)` |
+| `high_scaled` | `INTEGER` | `NOT NULL` | `round(high * 10^price_scale)` |
+| `low_scaled` | `INTEGER` | `NOT NULL, CHECK(high_scaled >= low_scaled)` | `round(low * 10^price_scale)` |
+| `close_scaled` | `INTEGER` | `NOT NULL` | `round(close * 10^price_scale)` |
+| `volume` | `TEXT` | `NOT NULL` | Canonical decimal volume (overflow-safe) |
+| `ingested_utc_ms` | `INTEGER` | `NOT NULL` | Local ingestion timestamp |
+
+- **Primary Key:** `PRIMARY KEY (provider, symbol, tf, open_time_utc_ms)`
+- **Foreign Key:** `FOREIGN KEY (provider, symbol) REFERENCES instruments(provider, symbol)`
+- **Index:** `idx_candles_lookup ON candles(provider, symbol, tf, open_time_utc_ms DESC)`
+
+---
+
+### 6.2 Strategies, Immutable Versions & Signals
+
+#### `strategies`
+Mutable header record for strategy naming and enablement.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `slug` | `TEXT` | `UNIQUE NOT NULL` | Stable machine identifier (e.g., `smc-ict-baseline`) |
+| `name` | `TEXT` | `UNIQUE NOT NULL` | Display name |
+| `description` | `TEXT` | `NOT NULL DEFAULT ''` | Summary |
+| `is_default` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_default IN (0,1))` | Built-in SMC/ICT baseline marker |
+| `is_enabled` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK(is_enabled IN (0,1))` | Active evaluation toggle |
+| `active_version_id` | `TEXT` | `NULL` | Points to current immutable version |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last metadata update |
+
+#### `strategy_versions` (Trigger-Locked Immutable)
+Every parameter tweak or custom rule edit creates a new version row. Existing rows are immutable via SQLite triggers (`§7`).
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `strategy_id` | `TEXT` | `NOT NULL REFERENCES strategies(id)` | Parent strategy |
+| `version_number` | `INTEGER` | `NOT NULL CHECK(version_number >= 1)` | Sequential per strategy |
+| `params_json` | `TEXT` | `NOT NULL` | Mechanical parameters (`swingLookback`, `bosMode`, `minFvgAtr`, etc.) |
+| `rule_ast_json` | `TEXT` | `NOT NULL` | Explicit deterministic condition AST |
+| `params_hash` | `TEXT` | `NOT NULL` | `SHA-256` of canonical `(params_json + rule_ast_json)` |
+| `engine_schema_version` | `INTEGER` | `NOT NULL` | Analysis engine compatibility version |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+
+- **Unique Constraint:** `UNIQUE(strategy_id, version_number)`
+
+#### `signals`
+Stores deterministic setup detections and grading separately from nullable AI explanations.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `provider` | `TEXT` | `NOT NULL` | Source provider (`binance-public`, `mock`, etc.) |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `tf` | `TEXT` | `NOT NULL, CHECK(tf IN ('15m','1h','4h','1D'))` | Entry timeframe |
+| `candle_open_utc_ms` | `INTEGER` | `NOT NULL` | Closed trigger bar timestamp |
+| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Exact rule snapshot |
+| `direction` | `TEXT` | `NOT NULL, CHECK(direction IN ('LONG','SHORT','NO_SETUP'))` | Directional bias/trigger |
+| `grade` | `TEXT` | `NOT NULL, CHECK(grade IN ('A+','A','B','SKIP'))` | Deterministic Setup Grade |
+| `evidence_json` | `TEXT` | `NOT NULL` | Deterministic rule checklist, MTF bias, OB/FVG/sweep coordinates |
+| `invalidation_price` | `TEXT` | `NOT NULL` | Canonical decimal invalidation level |
+| `entry_price` | `TEXT` | `NOT NULL` | Canonical decimal entry |
+| `sl_price` | `TEXT` | `NOT NULL` | Canonical decimal stop loss |
+| `tp1_price` | `TEXT` | `NOT NULL` | Canonical decimal TP1 |
+| `tp2_price` | `TEXT` | `NULL` | Optional TP2 |
+| `rr_ratio` | `REAL` | `NOT NULL` | Computed Risk:Reward ratio |
+| `input_hash` | `TEXT` | `NOT NULL` | `SHA-256` over input candle window + `params_hash` |
+| `ai_rationale_json` | `TEXT` | `NULL` | Plain-language explanation, invalidation text, qualified model estimate |
+| `ai_provider` | `TEXT` | `NULL` | `gemini` | `ollama` | `null` |
+| `ai_generated_utc_ms` | `INTEGER` | `NULL` | When AI attached rationale |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Signal creation timestamp |
+
+- **Indexes:**
+  - `idx_signals_symbol_tf ON signals(symbol, tf, created_utc_ms DESC)`
+  - `idx_signals_grade ON signals(grade, created_utc_ms DESC)`
+  - `idx_signals_input_hash ON signals(input_hash)`
+
+---
+
+### 6.3 Reproducible Backtest Ledger
+
+#### `backtest_runs`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Exact strategy snapshot |
+| `provider` | `TEXT` | `NOT NULL` | Verified provider |
+| `symbol` | `TEXT` | `NOT NULL` | Tested symbol |
+| `tf` | `TEXT` | `NOT NULL, CHECK(tf IN ('15m','1h','4h','1D'))` | Tested timeframe |
+| `start_utc_ms` | `INTEGER` | `NOT NULL` | Window start |
+| `end_utc_ms` | `INTEGER` | `NOT NULL, CHECK(end_utc_ms > start_utc_ms)` | Window end |
+| `dataset_hash` | `TEXT` | `NOT NULL` | `SHA-256` of exact candle slice for reproducibility |
+| `cost_model_json` | `TEXT` | `NOT NULL` | Spread, commission/fees, slippage model |
+| `initial_balance` | `TEXT` | `NOT NULL` | Canonical decimal starting equity |
+| `engine_version` | `TEXT` | `NOT NULL` | Backtester semver |
+| `trade_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Total executed simulated trades |
+| `net_pnl` | `TEXT` | `NOT NULL` | Canonical decimal net PnL |
+| `net_pnl_pct` | `REAL` | `NOT NULL` | Net return percentage |
+| `win_rate` | `REAL` | `NOT NULL` | Win rate (`0.0–100.0`) |
+| `profit_factor` | `REAL` | `NOT NULL` | Gross profit / gross loss |
+| `max_drawdown_pct` | `REAL` | `NOT NULL` | Max peak-to-trough drawdown % |
+| `avg_win` | `TEXT` | `NOT NULL` | Canonical decimal average win |
+| `avg_loss` | `TEXT` | `NOT NULL` | Canonical decimal average loss |
+| `avg_rr` | `REAL` | `NOT NULL` | Average realized R:R |
+| `grade_breakdown_json` | `TEXT` | `NOT NULL` | Metrics grouped by `A+`, `A`, `B` |
+| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('RUNNING','COMPLETED','FAILED'))` | Run lifecycle |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Start timestamp |
+| `completed_utc_ms` | `INTEGER` | `NULL` | Completion timestamp |
+
+#### `backtest_trades`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `backtest_run_id` | `TEXT` | `NOT NULL REFERENCES backtest_runs(id) ON DELETE CASCADE` | Parent run |
+| `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Trade direction |
+| `grade` | `TEXT` | `NOT NULL, CHECK(grade IN ('A+','A','B','SKIP'))` | Deterministic Setup Grade |
+| `entry_utc_ms` | `INTEGER` | `NOT NULL` | Simulated entry bar time |
+| `exit_utc_ms` | `INTEGER` | `NOT NULL` | Simulated exit bar time |
+| `entry_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `sl_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `tp_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `exit_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `qty` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `fees` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `slippage` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `pnl` | `TEXT` | `NOT NULL` | Net trade PnL |
+| `realized_rr` | `REAL` | `NOT NULL` | Realized R:R |
+| `exit_reason` | `TEXT` | `NOT NULL, CHECK(exit_reason IN ('TP','SL','INVALIDATION','END_OF_DATA'))` | Exit trigger |
+| `evidence_json` | `TEXT` | `NOT NULL` | Snapshot of rule matches at entry |
+
+- **Index:** `idx_backtest_trades_run ON backtest_trades(backtest_run_id, entry_utc_ms)`
+
+---
+
+### 6.4 Physically Isolated Paper Trading Family (`paper_*`)
+
+These four tables store virtual paper trading and Bar-by-Bar Replay execution. They have **zero foreign keys or shared storage** with `live_*` tables.
+
+#### `paper_accounts`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `name` | `TEXT` | `NOT NULL` | Account label (e.g., `Default Paper`, `Replay Session`) |
+| `base_currency` | `TEXT` | `NOT NULL DEFAULT 'USDT'` | Quote currency |
+| `initial_balance` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `current_balance` | `TEXT` | `NOT NULL` | Realized virtual cash balance |
+| `equity` | `TEXT` | `NOT NULL` | Balance + unrealized PnL |
+| `is_replay` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_replay IN (0,1))` | Separates Bar-by-Bar Replay accounts |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last balance update |
+
+#### `paper_orders`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `account_id` | `TEXT` | `NOT NULL REFERENCES paper_accounts(id)` | Paper account |
+| `client_order_id` | `TEXT` | `UNIQUE NOT NULL` | `lq-<ULID>` idempotency key |
+| `signal_id` | `TEXT` | `NULL REFERENCES signals(id)` | Originating setup |
+| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Rule snapshot |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Side |
+| `order_type` | `TEXT` | `NOT NULL, CHECK(order_type IN ('MARKET','LIMIT','STOP'))` | Order type |
+| `qty` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `entry_price` | `TEXT` | `NOT NULL` | Requested entry |
+| `sl_price` | `TEXT` | `NOT NULL` | Required SL |
+| `tp_price` | `TEXT` | `NOT NULL` | Required TP |
+| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('PENDING','FILLED','PARTIALLY_FILLED','CANCELLED','REJECTED'))` | Simulated status |
+| `source_context` | `TEXT` | `NOT NULL, CHECK(source_context IN ('PAPER','REPLAY'))` | Originates from paper or replay |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Created timestamp |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Updated timestamp |
+
+#### `paper_positions`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `account_id` | `TEXT` | `NOT NULL REFERENCES paper_accounts(id)` | Paper account |
+| `entry_order_id` | `TEXT` | `NOT NULL REFERENCES paper_orders(id)` | Opening order |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `side` | `TEXT` | `NOT NULL, CHECK(side IN ('LONG','SHORT'))` | Position direction |
+| `qty` | `TEXT` | `NOT NULL` | Open/closed size |
+| `avg_entry_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `sl_price` | `TEXT` | `NOT NULL` | Stop loss |
+| `tp_price` | `TEXT` | `NOT NULL` | Take profit |
+| `risk_amount` | `TEXT` | `NOT NULL` | Dollar risk at entry |
+| `risk_pct` | `REAL` | `NOT NULL` | Equity % risked |
+| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('OPEN','CLOSED'))` | Lifecycle |
+| `realized_pnl` | `TEXT` | `NOT NULL DEFAULT '0'` | Net realized PnL after fees |
+| `opened_utc_ms` | `INTEGER` | `NOT NULL` | Open time |
+| `closed_utc_ms` | `INTEGER` | `NULL` | Close time |
+
+- **Index:** `idx_paper_positions_open ON paper_positions(account_id, status)`
+
+#### `paper_fills`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `order_id` | `TEXT` | `NOT NULL REFERENCES paper_orders(id)` | Parent paper order |
+| `price` | `TEXT` | `NOT NULL` | Simulated fill price |
+| `qty` | `TEXT` | `NOT NULL` | Filled quantity |
+| `fee` | `TEXT` | `NOT NULL` | Simulated fee |
+| `slippage` | `TEXT` | `NOT NULL` | Simulated slippage |
+| `filled_utc_ms` | `INTEGER` | `NOT NULL` | Fill timestamp |
+
+---
+
+### 6.5 Physically Isolated Live Execution Family (`live_*` + `approval_requests`)
+
+Accessible **only** by `LiveTradingRepo` when `LIVE_TRADING_ENABLED=true`.
+
+#### `live_accounts`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `provider` | `TEXT` | `NOT NULL` | Verified broker/exchange ID |
+| `account_label` | `TEXT` | `NOT NULL` | Owner-assigned label |
+| `base_currency` | `TEXT` | `NOT NULL` | Account currency |
+| `last_synced_balance` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `last_synced_equity` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `last_synced_utc_ms` | `INTEGER` | `NOT NULL` | Last verified sync |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+
+#### `approval_requests`
+Tracks Approval Mode proposals, exact canonical payload hashes, and owner decisions before any live order is submitted.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `client_order_id` | `TEXT` | `UNIQUE NOT NULL` | `lq-<ULID>` idempotency key |
+| `signal_id` | `TEXT` | `NULL REFERENCES signals(id)` | Source signal |
+| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Rule snapshot |
+| `provider` | `TEXT` | `NOT NULL` | Target broker |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Side |
+| `order_type` | `TEXT` | `NOT NULL, CHECK(order_type IN ('MARKET','LIMIT','STOP'))` | Order type |
+| `qty` | `TEXT` | `NOT NULL` | Normalized decimal |
+| `entry_price` | `TEXT` | `NOT NULL` | Normalized decimal |
+| `sl_price` | `TEXT` | `NOT NULL` | Normalized decimal |
+| `tp_price` | `TEXT` | `NOT NULL` | Normalized decimal |
+| `estimated_risk_amount` | `TEXT` | `NOT NULL` | Estimated `$` risk |
+| `estimated_risk_pct` | `REAL` | `NOT NULL` | Estimated `%` risk |
+| `payload_canonical_json` | `TEXT` | `NOT NULL` | Exact sorted canonical JSON hashed for token verification |
+| `payload_hash` | `TEXT` | `NOT NULL` | `SHA-256` bound into the 30s approval token |
+| `mode` | `TEXT` | `NOT NULL DEFAULT 'APPROVAL' CHECK(mode = 'APPROVAL')` | Approval Mode only |
+| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('AWAITING_USER_APPROVAL','APPROVED','REJECTED','EXPIRED','RISK_REJECTED'))` | Approval lifecycle |
+| `decision_reason` | `TEXT` | `NULL` | Rejection or risk reason |
+| `expires_utc_ms` | `INTEGER` | `NOT NULL` | Preview expiration |
+| `decided_utc_ms` | `INTEGER` | `NULL` | Owner decision timestamp |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+
+- **Index:** `idx_approval_requests_status ON approval_requests(status, expires_utc_ms)`
+
+#### `live_orders`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `account_id` | `TEXT` | `NOT NULL REFERENCES live_accounts(id)` | Live account |
+| `approval_request_id` | `TEXT` | `NULL REFERENCES approval_requests(id)` | Required for `APPROVAL`, null for `TURBO` |
+| `client_order_id` | `TEXT` | `UNIQUE NOT NULL` | `lq-<ULID>` sent to broker (`newClientOrderId`) |
+| `broker_order_id` | `TEXT` | `NULL` | Exchange-assigned order ID |
+| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Rule snapshot |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Side |
+| `order_type` | `TEXT` | `NOT NULL, CHECK(order_type IN ('MARKET','LIMIT','STOP'))` | Order type |
+| `qty` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `entry_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `sl_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `tp_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `payload_hash` | `TEXT` | `NOT NULL` | Verified token `payloadHash` |
+| `mode` | `TEXT` | `NOT NULL, CHECK(mode IN ('APPROVAL','TURBO'))` | Execution mode |
+| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('SUBMITTING','ACKNOWLEDGED','PARTIALLY_FILLED','FILLED','CANCELLED','BROKER_REJECTED','UNKNOWN','CLOSED'))` | Order state machine |
+| `reconciliation_note` | `TEXT` | `NULL` | Populated if order entered `UNKNOWN` |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last state update |
+
+- **Index:** `idx_live_orders_status ON live_orders(status, updated_utc_ms DESC)`
+
+#### `live_positions`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `account_id` | `TEXT` | `NOT NULL REFERENCES live_accounts(id)` | Live account |
+| `entry_order_id` | `TEXT` | `NOT NULL REFERENCES live_orders(id)` | Opening order |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `side` | `TEXT` | `NOT NULL, CHECK(side IN ('LONG','SHORT'))` | Direction |
+| `qty` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `avg_entry_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `sl_price` | `TEXT` | `NOT NULL` | Stop loss |
+| `tp_price` | `TEXT` | `NOT NULL` | Take profit |
+| `risk_amount` | `TEXT` | `NOT NULL` | Dollar risk |
+| `risk_pct` | `REAL` | `NOT NULL` | Equity % risk |
+| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('OPEN','CLOSED'))` | Lifecycle |
+| `realized_pnl` | `TEXT` | `NOT NULL DEFAULT '0'` | Net realized PnL |
+| `opened_utc_ms` | `INTEGER` | `NOT NULL` | Open time |
+| `closed_utc_ms` | `INTEGER` | `NULL` | Close time |
+
+- **Index:** `idx_live_positions_open ON live_positions(account_id, status)`
+
+#### `live_fills`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `order_id` | `TEXT` | `NOT NULL REFERENCES live_orders(id)` | Parent live order |
+| `broker_fill_id` | `TEXT` | `UNIQUE NOT NULL` | Broker execution ID for fill dedup |
+| `price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `qty` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `fee` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `fee_asset` | `TEXT` | `NOT NULL` | Fee currency |
+| `filled_utc_ms` | `INTEGER` | `NOT NULL` | Execution timestamp |
+
+---
+
+### 6.6 Trade Journal & Disk Attachments
+
+#### `journal_entries`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `environment` | `TEXT` | `NOT NULL, CHECK(environment IN ('MANUAL','PAPER','LIVE'))` | Trade origin |
+| `signal_id` | `TEXT` | `NULL REFERENCES signals(id)` | Linked setup |
+| `paper_position_id` | `TEXT` | `NULL REFERENCES paper_positions(id)` | Linked paper trade |
+| `live_position_id` | `TEXT` | `NULL REFERENCES live_positions(id)` | Linked live trade |
+| `strategy_version_id` | `TEXT` | `NULL REFERENCES strategy_versions(id)` | Strategy context |
+| `symbol` | `TEXT` | `NOT NULL` | Instrument |
+| `tf` | `TEXT` | `NOT NULL` | Timeframe |
+| `setup_grade` | `TEXT` | `NULL, CHECK(setup_grade IN ('A+','A','B','SKIP'))` | Grade snapshot |
+| `planned_json` | `TEXT` | `NOT NULL` | Planned Entry/SL/TP/R:R |
+| `actual_json` | `TEXT` | `NOT NULL` | Actual Entry/Exit/PnL/Realized R:R |
+| `rule_context_json` | `TEXT` | `NOT NULL` | Snapshot of matched rules |
+| `tags_json` | `TEXT` | `NOT NULL DEFAULT '[]'` | Owner tags |
+| `owner_notes` | `TEXT` | `NOT NULL DEFAULT ''` | Execution & psychology notes |
+| `ai_review_json` | `TEXT` | `NULL` | AI post-trade review (optional) |
+| `opened_utc_ms` | `INTEGER` | `NOT NULL` | Trade open time |
+| `closed_utc_ms` | `INTEGER` | `NULL` | Trade close time |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Record creation |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last edit |
+
+- **Constraint:** `CHECK(NOT (paper_position_id IS NOT NULL AND live_position_id IS NOT NULL))`
+- **Index:** `idx_journal_opened ON journal_entries(symbol, opened_utc_ms DESC)`
+
+#### `attachments`
+Metadata for disk screenshots stored under `<LIQORA_DATA_DIR>/attachments/YYYY/MM/<id>.<ext>`.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID (serves directly as the disk filename stem — zero path traversal) |
+| `journal_entry_id` | `TEXT` | `NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE` | Parent entry |
+| `rel_path` | `TEXT` | `UNIQUE NOT NULL` | Strictly `attachments/YYYY/MM/<ULID>.(png|webp)` |
+| `mime_type` | `TEXT` | `NOT NULL, CHECK(mime_type IN ('image/png','image/webp'))` | Verified against file magic bytes on upload |
+| `byte_size` | `INTEGER` | `NOT NULL, CHECK(byte_size > 0 AND byte_size <= 10485760)` | `10 MB` (`10,485,760` bytes) hard cap |
+| `sha256` | `TEXT` | `NOT NULL` | File integrity digest |
+| `caption` | `TEXT` | `NOT NULL DEFAULT ''` | Optional caption |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Upload timestamp |
+
+---
+
+### 6.7 Persisted Safety State, Typed Settings & Immutable Audit Log
+
+#### `risk_state`
+Persists Emergency Stop, daily/weekly loss windows, and Tilt cooldowns across backend crashes and restarts.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `scope` | `TEXT` | `PRIMARY KEY CHECK(scope IN ('PAPER','LIVE'))` | Separate risk state for Paper vs. Live |
+| `emergency_stop_engaged` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(emergency_stop_engaged IN (0,1))` | **Survives restart:** `1` stays locked on boot |
+| `emergency_stop_reason` | `TEXT` | `NULL` | Reason recorded when engaged |
+| `emergency_stop_at_utc_ms` | `INTEGER` | `NULL` | Timestamp engaged |
+| `close_open_positions_on_stop` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(close_open_positions_on_stop IN (0,1))` | Separate explicit policy (default `0`) |
+| `daily_realized_pnl` | `TEXT` | `NOT NULL DEFAULT '0'` | Canonical decimal |
+| `daily_loss_pct` | `REAL` | `NOT NULL DEFAULT 0.0` | Current UTC/session day drawdown % |
+| `daily_trade_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Trades opened today |
+| `daily_window_date_utc` | `TEXT` | `NOT NULL` | `YYYY-MM-DD` UTC key |
+| `weekly_realized_pnl` | `TEXT` | `NOT NULL DEFAULT '0'` | Canonical decimal |
+| `weekly_loss_pct` | `REAL` | `NOT NULL DEFAULT 0.0` | Current week drawdown % |
+| `weekly_window_start_utc` | `TEXT` | `NOT NULL` | ISO week start date (`YYYY-MM-DD`) |
+| `consecutive_losses` | `INTEGER` | `NOT NULL DEFAULT 0` | Counter for Tilt trigger (`3` default) |
+| `tilt_locked` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(tilt_locked IN (0,1))` | **Survives restart:** `1` stays locked |
+| `tilt_lock_reason` | `TEXT` | `NULL` | e.g., `3_CONSECUTIVE_LOSSES` or `DAILY_LOSS_LIMIT` |
+| `tilt_cooldown_until_utc_ms` | `INTEGER` | `NULL` | Session rollover unlock time |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last state update |
+
+#### `settings`
+Zod-validated typed configuration documents (secrets strictly excluded).
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `key` | `TEXT` | `PRIMARY KEY` | Domain key (`ui`, `risk_limits`, `alerts`, `ai_config`, `security_lan`) |
+| `schema_version` | `INTEGER` | `NOT NULL` | Zod schema version |
+| `value_json` | `TEXT` | `NOT NULL` | Validated JSON document (zero API keys/secrets) |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last change timestamp |
+
+- **Audit Rule:** Every `settings` update runs inside a single SQLite transaction alongside an appended `SettingsUpdated` row in `audit_events` recording redacted `oldValue` and `newValue`.
+
+#### `audit_events` (Trigger-Locked Append-Only + Hash-Chained)
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `seq` | `INTEGER` | `PRIMARY KEY AUTOINCREMENT` | Strictly monotonic global sequence |
+| `event_id` | `TEXT` | `UNIQUE NOT NULL` | ULID |
+| `event_type` | `TEXT` | `NOT NULL` | Event discriminator from `ARCHITECTURE.md §5` |
+| `occurred_utc_ms` | `INTEGER` | `NOT NULL` | UTC event timestamp |
+| `source` | `TEXT` | `NOT NULL` | Originating module/route |
+| `correlation_id` | `TEXT` | `NULL` | Links intent → risk → approval → order → fill |
+| `payload_json` | `TEXT` | `NOT NULL` | Secret-redacted canonical event payload |
+| `prev_hash` | `TEXT` | `NOT NULL` | Previous row's `event_hash` (`'GENESIS'` for `seq = 1`) |
+| `event_hash` | `TEXT` | `NOT NULL` | `SHA-256` tamper-evidence digest |
+
+- **Indexes:**
+  - `idx_audit_type_time ON audit_events(event_type, occurred_utc_ms DESC)`
+  - `idx_audit_correlation ON audit_events(correlation_id)`
+
+---
+
+## 7. Immutability Triggers & Hash-Chain Specification
+
+### SQLite Immutability Triggers
+```sql
+CREATE TRIGGER trg_audit_events_no_update
+BEFORE UPDATE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only: UPDATE forbidden');
+END;
+
+CREATE TRIGGER trg_audit_events_no_delete
+BEFORE DELETE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only: DELETE forbidden');
+END;
+
+CREATE TRIGGER trg_strategy_versions_no_update
+BEFORE UPDATE ON strategy_versions
+BEGIN
+  SELECT RAISE(ABORT, 'strategy_versions is immutable: UPDATE forbidden');
+END;
+
+CREATE TRIGGER trg_strategy_versions_no_delete
+BEFORE DELETE ON strategy_versions
+BEGIN
+  SELECT RAISE(ABORT, 'strategy_versions is immutable: DELETE forbidden');
+END;
+```
+
+### Audit Hash-Chain Formula
+Before inserting row `seq`, `AuditRepo` reads the latest `event_hash` (`'GENESIS'` if table is empty) inside a `BEGIN IMMEDIATE` transaction, computes `event_hash`:
+
+```text
+event_hash = SHA256(
+  prev_hash + "|" + seq + "|" + event_id + "|" + event_type + "|" + occurred_utc_ms + "|" + payload_json
+)
+```
+
+If an external actor alters or deletes a historical row, boot verification detects the hash mismatch immediately.
+
+---
+
+## 8. Repository Isolation (`packages/storage`)
+
+`packages/storage` exposes segregated repository modules rather than a single unrestricted DB handle to runtime services:
+
+| Repository Module | Accessible Tables | Allowed Consumers |
+| :--- | :--- | :--- |
+| `MarketDataRepo` | `instruments`, `candles` | Market-data sync & Backtester |
+| `AnalysisRepo` | `strategies`, `strategy_versions`, `signals` | Strategy Builder, Analysis Orchestrator |
+| `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read) | Backtesting Engine |
+| `PaperTradingRepo` | `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills`, `risk_state (scope='PAPER')` | `PaperExecutionAdapter`, Replay |
+| `LiveTradingRepo` | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills`, `risk_state (scope='LIVE')` | `LiveExecutionAdapter` & Approval Orchestrator **only** |
+| `JournalRepo` | `journal_entries`, `attachments` | Trade Journal service |
+| `AuditRepo` | `audit_events` (insert + read-only query) | Event Bus sync audit subscriber |
+| `SettingsRepo` | `settings` + transactional `audit_events` insert | Settings API & boot loader |
+
+Combined with `dependency-cruiser` boundaries (`ARCHITECTURE.md §4`), Paper Trading and Backtesting modules cannot import `LiveTradingRepo`.
+
+---
+
+## 9. Migration Discipline, Retention & Online Backups
+
+### Drizzle Kit Migration Discipline
+1. All schema changes are authored as versioned SQL migrations via `drizzle-kit` and tracked in `schema_migrations`.
+2. Before running pending migrations at boot, `StorageBoot` creates an online pre-migration backup (`backups/pre-migration/liqora-v<N>-<UTC>.db`).
+3. On completion, boot verifies the applied `schema_version` matches the running backend version; mismatches fail closed.
+
+### Data Retention Schedule
+
+| Table / Asset | Retention Window | Pruning Mechanism |
+| :--- | :--- | :--- |
+| `audit_events` | **Forever** | Never deleted or pruned |
+| `candles` (`15m`) | `2 years` (`730 days`) | Scheduled rolling delete on `open_time_utc_ms < now - 730d` |
+| `candles` (`1h`, `4h`, `1D`) | **Indefinite** | Retained for multi-year backtesting |
+| `strategies`, `strategy_versions`, `signals` | **Indefinite** | Retained for reproducibility |
+| `backtest_runs`, `backtest_trades`, `paper_*`, `live_*`, `journal_entries`, `attachments` | **Indefinite** | Owner-initiated archive/delete only (never touches `audit_events`) |
+
+### Online Backup Policy
+- **Strict Online API Only:** Backups execute exclusively via `better-sqlite3`'s `db.backup(destPath)` (or `VACUUM INTO`). Raw OS file copies (`cp`/`Copy-Item`) while WAL is active are **strictly forbidden** because they risk torn snapshots without `-wal` frames.
+- **Schedule & Retention:** Automated daily backup at UTC `00:05`, retaining the latest `14` daily files in `backups/daily/` plus all pre-migration snapshots in `backups/pre-migration/`.
+
+---
+
+## 10. Boot Integrity Verification & Recovery Playbook
+
+### 5-Step Boot Verification Sequence
+1. **Open & Apply Pragmas:** Connect to `liqora.db` and execute `WAL`, `foreign_keys`, `synchronous = FULL`, `busy_timeout = 5000`.
+2. **Database Integrity Check:** Execute `PRAGMA quick_check;`. Must return a single row `'ok'`.
+3. **Pre-Migration Backup & Drizzle Migrate:** If pending migrations exist, create online snapshot first, apply migrations, and confirm `schema_version`.
+4. **Audit Hash-Chain Verification:** Walk `audit_events` ordered by `seq ASC`, verifying contiguous `seq`, `prev_hash` linkage, and recomputed `SHA-256` `event_hash`.
+5. **Safety State Hydration:** Load `risk_state` (`PAPER` and `LIVE`) and verify active `emergency_stop_engaged` and `tilt_locked` flags remain enforced before opening REST/WS listeners.
+
+**Fail-Closed Behavior:** Any failure in Steps 1–4 sets Watchdog status to `CRITICAL`, locks all live and paper execution, forces UI mode to `SIGNAL`, and displays a persistent red error banner.
+
+### Corruption / Restore Recovery Playbook
+1. Stop the LIQORA backend process cleanly.
+2. Move `liqora.db`, `liqora.db-wal`, and `liqora.db-shm` into a `backups/corrupted-<UTC>/` folder (preserve for post-mortem inspection).
+3. Copy the latest verified snapshot from `backups/daily/` (or `backups/pre-migration/`) to `liqora.db`.
+4. Restart LIQORA; confirm Boot Verification passes all 5 steps and review reconciled state before resuming operations.
+
+---
+
+## 11. Phase-by-Phase Schema Rollout
+
+| Phase | Tables & Migrations Activated |
+| :--- | :--- |
+| **Phase 1** | `instruments` (seed metadata), `settings`, `risk_state`, `audit_events` (+ triggers), `schema_migrations` |
+| **Phase 2** | `candles` populated by verified Binance Public adapter |
+| **Phase 3** | `strategies` (seed SMC/ICT baseline), `strategy_versions` (+ triggers), `signals` |
+| **Phase 5** | Custom user `strategies` & `strategy_versions` rows via Strategy Builder |
+| **Phase 6** | `backtest_runs`, `backtest_trades`, `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills` |
+| **Phase 7** | `journal_entries`, `attachments` (plus disk `attachments/YYYY/MM/`) |
+| **Phase 8** | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills` |
