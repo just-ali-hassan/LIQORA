@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "packages/contracts" },
+    { "path": "packages/market-data" },
     { "path": "packages/storage" },
     { "path": "packages/analysis-engine" },
     { "path": "packages/risk-engine" },

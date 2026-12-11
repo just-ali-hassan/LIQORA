@@ -111,3 +111,32 @@ export const MarketSnapshotSchema = z.object({
   activeSignal: z.unknown().nullable(),
 });
 export type MarketSnapshot = z.infer<typeof MarketSnapshotSchema>;
+
+/**
+ * Watchlist update request (`PUT /api/v1/watchlist`).
+ */
+export const UpdateWatchlistRequestSchema = z.object({
+  symbols: z.array(z.string().trim().min(1).max(20)).min(1).max(50),
+});
+export type UpdateWatchlistRequest = z.infer<typeof UpdateWatchlistRequestSchema>;
+
+/**
+ * Query parameters for `GET /api/v1/market/candles` (`API.md §2.3, §5.2`).
+ */
+export const MarketCandlesQuerySchema = z.object({
+  symbol: z.string().trim().min(1),
+  tf: TimeframeSchema,
+  fromUtcMs: z.coerce.number().int().nonnegative().optional(),
+  toUtcMs: z.coerce.number().int().nonnegative().optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(500),
+});
+export type MarketCandlesQuery = z.infer<typeof MarketCandlesQuerySchema>;
+
+/**
+ * Query parameters for `GET /api/v1/snapshots/market` (`API.md §5.2`).
+ */
+export const MarketSnapshotQuerySchema = z.object({
+  symbol: z.string().trim().min(1),
+  tf: TimeframeSchema,
+});
+export type MarketSnapshotQuery = z.infer<typeof MarketSnapshotQuerySchema>;

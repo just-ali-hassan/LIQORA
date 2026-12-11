@@ -1,0 +1,296 @@
+import path from 'node:path';
+import fastify, { type FastifyInstance } from 'fastify';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import websocket from '@fastify/websocket';
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+} from 'fastify-type-provider-zod';
+import type { DestinationStream } from 'pino';
+import type { Clock, MockScenario, Timeframe } from '@liqora/contracts';
+import { MockMarketDataAdapter, STARTER_WATCHLIST_SYMBOLS } from '@liqora/market-data';
+import { bootStorage, resolveDataDir, type StorageRuntime } from '@liqora/storage';
+import { loadBackendConfig, type BackendConfig } from './config.js';
+import { createBackendLogger } from './logger.js';
+import { buildErrorEnvelope, registerSecurityHooks } from './plugins/security.js';
+import { registerAuditRoutes } from './routes/audit.js';
+import { registerLiveStubRoutes } from './routes/live-stub.js';
+import { registerMarketRoutes } from './routes/market.js';
+import { registerSafetyRoutes } from './routes/safety.js';
+import { registerSettingsRoutes } from './routes/settings.js';
+import { registerSystemRoutes } from './routes/system.js';
+import { LiqoraEventBus } from './services/event-bus.js';
+import { CandleRingBuffer } from './services/ring-buffer.js';
+import { WsHub } from './ws/hub.js';
+
+export interface CreateBackendAppOptions {
+  config?: BackendConfig;
+  configOverrides?: Partial<BackendConfig>;
+  clock?: Clock;
+  dbPath?: string;
+  migrationsDir?: string;
+  backupDir?: string;
+  scenario?: MockScenario;
+  loggerDestination?: DestinationStream;
+  enableMockTicker?: boolean;
+  mockTickIntervalMs?: number;
+}
+
+export interface BackendAppHandle {
+  readonly app: FastifyInstance;
+  readonly config: BackendConfig;
+  readonly clock: Clock;
+  readonly storage: StorageRuntime;
+  readonly marketAdapter: MockMarketDataAdapter;
+  readonly ringBuffer: CandleRingBuffer;
+  readonly eventBus: LiqoraEventBus;
+  readonly wsHub: WsHub;
+  emitMockTick(): Promise<void>;
+  close(): Promise<void>;
+}
+
+const STREAM_TIMEFRAMES: readonly Timeframe[] = ['15m', '1h', '4h', '1D'];
+
+export async function createBackendApp(
+  options: CreateBackendAppOptions = {},
+): Promise<BackendAppHandle> {
+  const clock: Clock = options.clock ?? { nowUtcMs: () => Date.now() };
+  const startedAtUtcMs = clock.nowUtcMs();
+  const config =
+    options.config ??
+    loadBackendConfig({
+      checkGitHygiene: false,
+      ...(options.configOverrides ? { overrides: options.configOverrides } : {}),
+    });
+
+  const logger = createBackendLogger({
+    nodeEnv: config.nodeEnv,
+    ...(options.loggerDestination ? { destination: options.loggerDestination } : {}),
+  });
+
+  const resolvedDataDir = config.dataDir ?? resolveDataDir();
+  const resolvedDbPath = options.dbPath ?? path.join(resolvedDataDir, 'liqora.db');
+
+  // Step 1: Boot SQLite storage with PRAGMA quick_check + audit hash-chain verification (fail-closed)
+  const storage = await bootStorage({
+    dbPath: resolvedDbPath,
+    ...(options.migrationsDir ? { migrationsDir: options.migrationsDir } : {}),
+    ...(options.backupDir ? { backupDir: options.backupDir } : {}),
+    clock,
+    seedPhase1: true,
+  });
+
+  const marketAdapter = new MockMarketDataAdapter({
+    scenario: options.scenario ?? config.mockScenario,
+    clock,
+  });
+
+  const ringBuffer = new CandleRingBuffer({ maxCandles: 1000, maxKeys: 12 });
+  const eventBus = new LiqoraEventBus(clock);
+  const wsHub = new WsHub({ clock });
+
+  let watchlistSymbols: readonly string[] = [...STARTER_WATCHLIST_SYMBOLS];
+
+  const app = fastify({
+    loggerInstance: logger,
+    bodyLimit: 262_144, // 256 KB global cap (`API.md §3.1`)
+    logController: new fastify.LogController({ disableRequestLogging: true }),
+  });
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  await app.register(websocket, {
+    options: {
+      maxPayload: 64 * 1024,
+    },
+  });
+
+  // Security headers, X-Request-Id (req_<ULID>), Host/Origin DNS-rebinding guard, Cache-Control: no-store
+  registerSecurityHooks(app, config, clock);
+
+  // Sanitized global error handler (`API.md §2.5`)
+  app.setErrorHandler((err, request, reply) => {
+    const reqId = String(request.id);
+    const statusCode =
+      typeof (err as { statusCode?: unknown }).statusCode === 'number'
+        ? (err as { statusCode: number }).statusCode
+        : 500;
+    const errCode = (err as { code?: unknown }).code;
+
+    if (errCode === 'FST_ERR_VALIDATION' || statusCode === 400) {
+      const urlPath = request.url.split('?')[0] ?? request.url;
+      if (urlPath === '/api/v1/safety/emergency-stop/disarm') {
+        return reply
+          .code(400)
+          .send(
+            buildErrorEnvelope(
+              'CONFIRMATION_REQUIRED',
+              "Disarming Emergency Stop requires exact confirmationPhrase 'DISARM'.",
+              reqId,
+            ),
+          );
+      }
+      return reply
+        .code(400)
+        .send(buildErrorEnvelope('VALIDATION_ERROR', 'Request failed schema validation.', reqId));
+    }
+
+    if (statusCode === 413) {
+      return reply
+        .code(413)
+        .send(
+          buildErrorEnvelope('VALIDATION_ERROR', 'Request payload exceeds 256 KB limit.', reqId),
+        );
+    }
+
+    request.log.error(
+      { errCode: typeof errCode === 'string' ? errCode : 'INTERNAL_ERROR' },
+      'Request error',
+    );
+
+    return reply
+      .code(statusCode >= 400 && statusCode < 600 ? statusCode : 500)
+      .send(buildErrorEnvelope('STORAGE_CRITICAL', 'Internal server error.', reqId));
+  });
+
+  app.setNotFoundHandler((request, reply) => {
+    return reply
+      .code(404)
+      .send(buildErrorEnvelope('NOT_FOUND', 'Route not found.', String(request.id)));
+  });
+
+  // Mount OpenAPI / Swagger UI strictly when NODE_ENV !== 'production' && !LAN_MODE_ENABLED (`API.md §8`)
+  if (config.nodeEnv !== 'production' && !config.lanModeEnabled) {
+    await app.register(swagger, {
+      openapi: {
+        openapi: '3.1.0',
+        info: {
+          title: 'LIQORA Local API',
+          version: '0.1.0',
+          description: 'Local-first deterministic SMC trading & safety API (Phase 1)',
+        },
+      },
+      transform: jsonSchemaTransform,
+    });
+
+    await app.register(swaggerUi, {
+      routePrefix: '/api/docs',
+    });
+  }
+
+  wsHub.registerRoutes(app);
+
+  // Subscribe MockMarketDataAdapter ticks -> RingBuffer + /ws deltas
+  const mockUnsubscribes: Array<() => void> = [];
+  for (const symbol of STARTER_WATCHLIST_SYMBOLS) {
+    for (const tf of STREAM_TIMEFRAMES) {
+      const unsub = await marketAdapter.subscribeCandles(symbol, tf, (candle, provenance) => {
+        ringBuffer.upsertCandle(marketAdapter.id, symbol, tf, candle);
+        wsHub.broadcastDelta(`market:${symbol}:${tf}`, {
+          provenance,
+          candle,
+        });
+      });
+      mockUnsubscribes.push(unsub);
+    }
+  }
+
+  registerSystemRoutes(app, {
+    config,
+    clock,
+    storage,
+    marketAdapter,
+    ringBuffer,
+    getWatchlistSymbols: () => watchlistSymbols,
+    startedAtUtcMs,
+  });
+
+  registerMarketRoutes(app, {
+    clock,
+    storage,
+    marketAdapter,
+    ringBuffer,
+    wsHub,
+    getWatchlistSymbols: () => watchlistSymbols,
+    setWatchlistSymbols: (symbols) => {
+      watchlistSymbols = symbols;
+    },
+  });
+
+  registerSafetyRoutes(app, {
+    config,
+    clock,
+    storage,
+    eventBus,
+    wsHub,
+  });
+
+  registerSettingsRoutes(app, {
+    config,
+    clock,
+    storage,
+  });
+
+  registerAuditRoutes(app, {
+    clock,
+    storage,
+  });
+
+  registerLiveStubRoutes(app, config);
+
+  const emitMockTick = async (): Promise<void> => {
+    marketAdapter.emitMockTick();
+    const feeds: Record<string, ReturnType<MockMarketDataAdapter['getProvenance']>> = {};
+    for (const symbol of watchlistSymbols) {
+      feeds[symbol] = marketAdapter.getProvenance(symbol);
+    }
+    wsHub.broadcastDelta('system_health', {
+      status: Object.values(feeds).some((f) => f.feedState === 'STALE') ? 'DEGRADED' : 'OK',
+      feeds,
+    });
+  };
+
+  let mockTickerTimer: ReturnType<typeof setInterval> | null = null;
+  if (options.enableMockTicker) {
+    wsHub.startHeartbeat();
+    mockTickerTimer = setInterval(() => {
+      void emitMockTick();
+    }, options.mockTickIntervalMs ?? 2_000);
+    mockTickerTimer.unref?.();
+  }
+
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    if (mockTickerTimer !== null) {
+      clearInterval(mockTickerTimer);
+      mockTickerTimer = null;
+    }
+    for (const unsub of mockUnsubscribes) {
+      unsub();
+    }
+    wsHub.closeAll();
+    await marketAdapter.close();
+    await app.close();
+    storage.close();
+  };
+
+  return {
+    app,
+    config,
+    clock,
+    storage,
+    marketAdapter,
+    ringBuffer,
+    eventBus,
+    wsHub,
+    emitMockTick,
+    close,
+  };
+}

@@ -11,13 +11,28 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev": "node --watch dist/server.js",
+    "start": "node dist/server.js"
   },
   "dependencies": {
+    "@fastify/swagger": "9.10.0",
+    "@fastify/swagger-ui": "6.1.5",
+    "@fastify/websocket": "11.3.8",
     "@liqora/analysis-engine": "workspace:*",
     "@liqora/contracts": "workspace:*",
     "@liqora/execution": "workspace:*",
+    "@liqora/market-data": "workspace:*",
     "@liqora/risk-engine": "workspace:*",
-    "@liqora/storage": "workspace:*"
+    "@liqora/storage": "workspace:*",
+    "fastify": "5.12.9",
+    "fastify-type-provider-zod": "7.0.0",
+    "pino": "10.4.0",
+    "ulid": "3.0.2"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2",
+    "pino-pretty": "13.2.0",
+    "ws": "8.23.2"
   }
 }

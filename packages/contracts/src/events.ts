@@ -83,3 +83,14 @@ export const AuditVerifyResultSchema = z.object({
   reason: z.string().nullable(),
 });
 export type AuditVerifyResult = z.infer<typeof AuditVerifyResultSchema>;
+
+/**
+ * Query parameters for read-only audit log pagination (`GET /api/v1/audit`).
+ */
+export const AuditListQuerySchema = z.object({
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  eventType: AuditEventTypeSchema.optional(),
+  correlationId: z.string().trim().min(1).optional(),
+});
+export type AuditListQuery = z.infer<typeof AuditListQuerySchema>;

@@ -122,3 +122,34 @@ export const SettingRecordSchema = z.object({
   updatedUtcMs: UtcMsSchema,
 });
 export type SettingRecord = z.infer<typeof SettingRecordSchema>;
+
+/**
+ * Non-secret provider status metadata (`API.md §2.5, §5.10`).
+ */
+export const ProviderStatusMetadataSchema = z.object({
+  configured: z.boolean(),
+  permissionScope: z.string().min(1),
+  lastVerifiedUtcMs: UtcMsSchema.nullable(),
+});
+export type ProviderStatusMetadata = z.infer<typeof ProviderStatusMetadataSchema>;
+
+/**
+ * Typed settings + masked provider status response (`GET /api/v1/settings`).
+ */
+export const SettingsBundleResponseSchema = z.object({
+  settings: z.object({
+    ui: UiSettingsSchema,
+    risk_limits: RiskLimitsSettingsSchema,
+    alerts: AlertsSettingsSchema,
+    ai_config: AiConfigSettingsSchema,
+    security_lan: SecurityLanSettingsSchema,
+  }),
+  providers: z.object({
+    gemini: ProviderStatusMetadataSchema,
+    ollama: ProviderStatusMetadataSchema,
+    binancePublic: ProviderStatusMetadataSchema,
+    exnessMt5: ProviderStatusMetadataSchema,
+    telegram: ProviderStatusMetadataSchema,
+  }),
+});
+export type SettingsBundleResponse = z.infer<typeof SettingsBundleResponseSchema>;

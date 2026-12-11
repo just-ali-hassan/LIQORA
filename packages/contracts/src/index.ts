@@ -1,3 +1,4 @@
+export { z } from 'zod';
 export * from './common.js';
 export * from './provenance.js';
 export * from './market.js';

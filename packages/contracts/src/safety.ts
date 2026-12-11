@@ -112,3 +112,25 @@ export const TiltOverrideRequestSchema = z.object({
   reason: z.string().trim().min(10).max(500),
 });
 export type TiltOverrideRequest = z.infer<typeof TiltOverrideRequestSchema>;
+
+/**
+ * Optional payload for 1-click Emergency Stop engagement (`POST /api/v1/safety/emergency-stop`).
+ */
+export const EngageEmergencyStopRequestSchema = z.object({
+  scope: z.enum(['PAPER', 'LIVE', 'ALL']).optional(),
+  reason: z.string().trim().min(1).max(500).optional(),
+  closeOpenPositionsOnStop: z.boolean().optional(),
+});
+export type EngageEmergencyStopRequest = z.infer<typeof EngageEmergencyStopRequestSchema>;
+
+/**
+ * Safety state response (`GET /api/v1/safety/state`).
+ */
+export const SafetyStateResponseSchema = z.object({
+  mode: OperatingModeSchema,
+  liveTradingEnabled: z.boolean(),
+  autoTradingGate: z.boolean(),
+  paper: RiskStateSchema,
+  live: RiskStateSchema,
+});
+export type SafetyStateResponse = z.infer<typeof SafetyStateResponseSchema>;

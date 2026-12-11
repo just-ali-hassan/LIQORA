@@ -1,15 +1,15 @@
-import { FEATURE_FLAGS } from '@liqora/contracts';
-
-/**
- * Slice 1A backend scaffold placeholder.
- * Fastify HTTP server, MockMarketDataAdapter, and /ws hub will be implemented in Slice 1B.
- */
-export function getBackendScaffoldInfo(): {
-  readonly slice: '1A';
-  readonly liveChartEnabled: boolean;
-} {
-  return {
-    slice: '1A',
-    liveChartEnabled: FEATURE_FLAGS.LIVE_CHART_MOCK.enabled,
-  };
-}
+export { loadBackendConfig, type BackendConfig, type LoadBackendConfigOptions } from './config.js';
+export {
+  LOGGER_REDACT_PATHS,
+  createBackendLogger,
+  type CreateBackendLoggerOptions,
+} from './logger.js';
+export { createBackendApp, type BackendAppHandle, type CreateBackendAppOptions } from './app.js';
+export { CandleRingBuffer, type RingBufferOptions } from './services/ring-buffer.js';
+export {
+  LiqoraEventBus,
+  type AsyncEventListener,
+  type EmitEventInput,
+  type SyncEventListener,
+} from './services/event-bus.js';
+export { WsHub, type WsHubOptions } from './ws/hub.js';
