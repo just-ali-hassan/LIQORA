@@ -1,16 +1,40 @@
-import { WsServerFrameSchema, type WsServerFrame, type WsTopic } from '@liqora/contracts';
+import {
+  WsServerFrameSchema,
+  type Timeframe,
+  type WsServerFrame,
+  type WsTopic,
+} from '@liqora/contracts';
+
+export interface WsViewTarget {
+  readonly symbol: string;
+  readonly tf: Timeframe;
+}
 
 export interface WsClientCallbacks {
+  readonly initialView?: WsViewTarget;
   readonly onConnectionChange: (connected: boolean) => void;
   readonly onFrame: (frame: WsServerFrame) => void;
   readonly onResyncNeeded: (topic: WsTopic | 'reconnect') => void;
 }
 
+export interface WsClientHandle {
+  readonly setViewTopics: (symbol: string, tf: Timeframe) => void;
+  readonly disconnect: () => void;
+}
+
 const GLOBAL_TOPICS: readonly WsTopic[] = ['system_health', 'risk_state', 'mode_state', 'alerts'];
 
-export function connectLiqoraWs(callbacks: WsClientCallbacks): () => void {
+function buildViewTopics(view: WsViewTarget): readonly [WsTopic, WsTopic] {
+  const sym = view.symbol.toUpperCase();
+  return [`market:${sym}:${view.tf}` as WsTopic, `overlays:${sym}:${view.tf}` as WsTopic];
+}
+
+export function connectLiqoraWs(callbacks: WsClientCallbacks): WsClientHandle {
   if (typeof window === 'undefined' || typeof window.WebSocket !== 'function') {
-    return () => {};
+    return {
+      setViewTopics: () => {},
+      disconnect: () => {},
+    };
   }
 
   let disposed = false;
@@ -18,7 +42,14 @@ export function connectLiqoraWs(callbacks: WsClientCallbacks): () => void {
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
   let hasConnectedOnce = false;
+  let activeView: WsViewTarget | null = callbacks.initialView ?? null;
   const lastSeqByTopic = new Map<string, number>();
+
+  const sendFrame = (payload: Record<string, unknown>) => {
+    if (socket && socket.readyState === window.WebSocket.OPEN) {
+      socket.send(JSON.stringify(payload));
+    }
+  };
 
   const scheduleReconnect = () => {
     if (disposed || reconnectTimer !== null) {
@@ -30,6 +61,78 @@ export function connectLiqoraWs(callbacks: WsClientCallbacks): () => void {
       reconnectTimer = null;
       openSocket();
     }, delayMs);
+  };
+
+  const onSocketOpen = () => {
+    if (disposed || !socket) {
+      return;
+    }
+    attempt = 0;
+    callbacks.onConnectionChange(true);
+    const initialTopics: WsTopic[] = [...GLOBAL_TOPICS];
+    if (activeView) {
+      initialTopics.push(...buildViewTopics(activeView));
+    }
+    sendFrame({
+      v: 1,
+      op: 'subscribe',
+      topics: initialTopics,
+    });
+    if (hasConnectedOnce) {
+      callbacks.onResyncNeeded('reconnect');
+    }
+    hasConnectedOnce = true;
+  };
+
+  const onSocketMessage = (event: MessageEvent) => {
+    if (disposed) {
+      return;
+    }
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(String(event.data)) as unknown;
+    } catch {
+      return;
+    }
+
+    const parsedFrame = WsServerFrameSchema.safeParse(parsedJson);
+    if (!parsedFrame.success) {
+      return;
+    }
+    const frame = parsedFrame.data;
+
+    if (frame.kind === 'ping') {
+      sendFrame({
+        v: 1,
+        op: 'pong',
+        sentAtUtcMs: frame.sentAtUtcMs,
+      });
+      return;
+    }
+
+    if (frame.kind === 'snapshot_ref') {
+      lastSeqByTopic.set(frame.topic, frame.seq);
+    } else if (frame.kind === 'delta') {
+      const prevSeq = lastSeqByTopic.get(frame.topic);
+      if (prevSeq !== undefined && frame.seq > prevSeq + 1) {
+        callbacks.onResyncNeeded(frame.topic);
+      }
+      lastSeqByTopic.set(frame.topic, frame.seq);
+    } else if (frame.kind === 'error' && frame.code === 'RESYNC_REQUIRED') {
+      callbacks.onResyncNeeded(frame.topic ?? 'reconnect');
+    }
+
+    callbacks.onFrame(frame);
+  };
+
+  const onSocketClose = () => {
+    callbacks.onConnectionChange(false);
+    socket = null;
+    scheduleReconnect();
+  };
+
+  const onSocketError = () => {
+    callbacks.onConnectionChange(false);
   };
 
   const openSocket = () => {
@@ -47,92 +150,80 @@ export function connectLiqoraWs(callbacks: WsClientCallbacks): () => void {
       return;
     }
 
-    socket.addEventListener('open', () => {
-      if (disposed || !socket) {
-        return;
-      }
-      attempt = 0;
-      callbacks.onConnectionChange(true);
-      socket.send(
-        JSON.stringify({
-          v: 1,
-          op: 'subscribe',
-          topics: GLOBAL_TOPICS,
-        }),
-      );
-      if (hasConnectedOnce) {
-        callbacks.onResyncNeeded('reconnect');
-      }
-      hasConnectedOnce = true;
-    });
-
-    socket.addEventListener('message', (event) => {
-      if (disposed) {
-        return;
-      }
-      let parsedJson: unknown;
-      try {
-        parsedJson = JSON.parse(String(event.data)) as unknown;
-      } catch {
-        return;
-      }
-
-      const parsedFrame = WsServerFrameSchema.safeParse(parsedJson);
-      if (!parsedFrame.success) {
-        return;
-      }
-      const frame = parsedFrame.data;
-
-      if (frame.kind === 'ping') {
-        if (socket && socket.readyState === window.WebSocket.OPEN) {
-          socket.send(
-            JSON.stringify({
-              v: 1,
-              op: 'pong',
-              sentAtUtcMs: frame.sentAtUtcMs,
-            }),
-          );
-        }
-        return;
-      }
-
-      if (frame.kind === 'snapshot_ref') {
-        lastSeqByTopic.set(frame.topic, frame.seq);
-      } else if (frame.kind === 'delta') {
-        const prevSeq = lastSeqByTopic.get(frame.topic);
-        if (prevSeq !== undefined && frame.seq > prevSeq + 1) {
-          callbacks.onResyncNeeded(frame.topic);
-        }
-        lastSeqByTopic.set(frame.topic, frame.seq);
-      } else if (frame.kind === 'error' && frame.code === 'RESYNC_REQUIRED') {
-        callbacks.onResyncNeeded(frame.topic ?? 'reconnect');
-      }
-
-      callbacks.onFrame(frame);
-    });
-
-    socket.addEventListener('close', () => {
-      callbacks.onConnectionChange(false);
-      socket = null;
-      scheduleReconnect();
-    });
-
-    socket.addEventListener('error', () => {
-      callbacks.onConnectionChange(false);
-    });
+    socket.addEventListener('open', onSocketOpen);
+    socket.addEventListener('message', onSocketMessage);
+    socket.addEventListener('close', onSocketClose);
+    socket.addEventListener('error', onSocketError);
   };
+
+  const onWakeOnline = () => {
+    if (!disposed) {
+      callbacks.onResyncNeeded('reconnect');
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (!disposed && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      callbacks.onResyncNeeded('reconnect');
+    }
+  };
+
+  window.addEventListener('online', onWakeOnline);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
 
   openSocket();
 
-  return () => {
+  const setViewTopics = (symbol: string, tf: Timeframe) => {
+    const normalized = symbol.toUpperCase();
+    if (activeView && activeView.symbol.toUpperCase() === normalized && activeView.tf === tf) {
+      return;
+    }
+    const prevTopics = activeView ? buildViewTopics(activeView) : null;
+    activeView = { symbol: normalized, tf };
+
+    if (prevTopics) {
+      for (const topic of prevTopics) {
+        lastSeqByTopic.delete(topic);
+      }
+      sendFrame({
+        v: 1,
+        op: 'unsubscribe',
+        topics: [...prevTopics],
+      });
+    }
+
+    const nextTopics = buildViewTopics(activeView);
+    sendFrame({
+      v: 1,
+      op: 'subscribe',
+      topics: [...nextTopics],
+    });
+  };
+
+  const disconnect = () => {
     disposed = true;
+    window.removeEventListener('online', onWakeOnline);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
     if (reconnectTimer !== null) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
     if (socket) {
+      socket.removeEventListener('open', onSocketOpen);
+      socket.removeEventListener('message', onSocketMessage);
+      socket.removeEventListener('close', onSocketClose);
+      socket.removeEventListener('error', onSocketError);
       socket.close();
       socket = null;
     }
+  };
+
+  return {
+    setViewTopics,
+    disconnect,
   };
 }

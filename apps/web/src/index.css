@@ -19,6 +19,7 @@
   --color-accent-on-fill: var(--accent-on-fill);
   --color-bull: var(--bull);
   --color-bear: var(--bear);
+  --color-bear-text: var(--bear-text);
   --color-warn: var(--warn);
   --color-warn-text: var(--warn-text);
   --color-warn-on-fill: var(--warn-on-fill);

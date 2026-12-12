@@ -560,4 +560,29 @@ describe('apps/backend Phase 1B core, security, safety & REST routes', () => {
       await closedHandle.close();
     }
   });
+
+  it('returns full candle history from /api/v1/snapshots/market even after emitMockTick seeds a single forming bar', async () => {
+    const handle = await createBackendApp({
+      dbPath: ':memory:',
+      clock: { nowUtcMs: () => fixedNowUtcMs },
+      configOverrides: { nodeEnv: 'test', host: '127.0.0.1', port: 8787 },
+    });
+
+    try {
+      await handle.emitMockTick();
+
+      const snapshotRes = await handle.app.inject({
+        method: 'GET',
+        url: '/api/v1/snapshots/market?symbol=NAS100&tf=1D',
+        headers: { host: '127.0.0.1:8787' },
+      });
+      expect(snapshotRes.statusCode).toBe(200);
+      const snapshotBody = snapshotRes.json() as {
+        data: { candles: unknown[] };
+      };
+      expect(snapshotBody.data.candles.length).toBeGreaterThan(2);
+    } finally {
+      await handle.close();
+    }
+  });
 });

@@ -6,11 +6,12 @@ const SHORTCUT_ROWS = [
     keys: 'Ctrl+K / Cmd+K',
     description: 'Open Command Palette (screens, theme, timezone, safety)',
   },
+  { keys: '1 / 2 / 3 / 4', description: 'Switch timeframe (15m / 1h / 4h / 1D)' },
+  { keys: 'O', description: 'Hide or restore all SMC/ICT placeholder overlays' },
   { keys: 'T', description: 'Cycle display timezone (NY -> KHI -> UTC)' },
   { keys: 'Z', description: 'Toggle Zen / Focus Mode (Safety Status Bar stays visible)' },
   { keys: '?', description: 'Toggle Keyboard Shortcuts help sheet' },
   { keys: 'Esc', description: 'Close active palette, dialog, or mobile sheet' },
-  { keys: '1 / 2 / 3 / 4 & O', description: 'Timeframe & Overlay toggles (active in Slice 1D)' },
 ] as const;
 
 export function ShortcutHelpModal() {

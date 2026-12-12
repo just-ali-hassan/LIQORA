@@ -9,25 +9,35 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  CandleSchema,
   DEFAULT_SETTINGS,
   DataProvenanceSchema,
   SafetyStateResponseSchema,
   UiSettingsSchema,
   WatchdogStatusSchema,
   z,
+  type Candle,
   type DataProvenance,
   type DisplayTimezone,
   type SafetyStateResponse,
   type SettingsBundleResponse,
   type SystemStatus,
+  type Timeframe,
   type UiSettings,
   type WatchlistItem,
   type WsServerFrame,
 } from '@liqora/contracts';
 import {
+  DEFAULT_OVERLAY_VISIBILITY,
+  type OverlayLayerKey,
+  type OverlayVisibilityState,
+} from '../charting/types.js';
+import {
   ApiClientError,
   disarmEmergencyStop,
   engageEmergencyStop,
+  fetchMarketCandles,
+  fetchMarketSnapshot,
   fetchSafetyState,
   fetchSettings,
   fetchSystemStatus,
@@ -36,7 +46,7 @@ import {
 } from '../lib/api.js';
 import { DEFAULT_SCREEN_ID, parseScreenFromHash, type ScreenId } from '../lib/screens.js';
 import { cycleTimezone } from '../lib/timezone.js';
-import { connectLiqoraWs } from '../lib/ws-client.js';
+import { connectLiqoraWs, type WsClientHandle } from '../lib/ws-client.js';
 import { applyThemeToDocument } from '../theme/tokens.js';
 
 export interface ToastItem {
@@ -59,6 +69,18 @@ export interface AppStateContextValue {
   readonly watchlist: readonly WatchlistItem[];
   readonly activeSymbol: string;
   readonly setActiveSymbol: (symbol: string) => void;
+  readonly activeTimeframe: Timeframe;
+  readonly setActiveTimeframe: (tf: Timeframe) => void;
+  readonly candles: readonly Candle[];
+  readonly candlesLoading: boolean;
+  readonly candlesError: string | null;
+  readonly isResyncing: boolean;
+  readonly refreshChartData: () => Promise<void>;
+  readonly overlayVisibility: OverlayVisibilityState;
+  readonly toggleOverlayLayer: (layer: OverlayLayerKey) => void;
+  readonly toggleHideAllOverlays: () => void;
+  readonly toggleActiveOnlyOverlays: () => void;
+  readonly toggleVolumeSeries: () => void;
   readonly wsConnected: boolean;
   readonly backendError: string | null;
   readonly isBootstrapping: boolean;
@@ -85,10 +107,16 @@ export interface AppStateContextValue {
 
 const UI_STORAGE_KEY = 'liqora.ui.settings.v1';
 const ZEN_STORAGE_KEY = 'liqora.ui.zen.v1';
+const OVERLAY_STORAGE_KEY = 'liqora.ui.overlays.v1';
 
 const SystemHealthDeltaSchema = z.object({
   status: WatchdogStatusSchema.optional(),
   feeds: z.record(z.string(), DataProvenanceSchema).optional(),
+});
+
+const MarketCandleDeltaSchema = z.object({
+  provenance: DataProvenanceSchema,
+  candle: CandleSchema,
 });
 
 const FALLBACK_MOCK_PROVENANCE: DataProvenance = {
@@ -143,6 +171,30 @@ function readStoredZenMode(fallback: boolean): boolean {
   }
 }
 
+function readStoredOverlayVisibility(): OverlayVisibilityState {
+  if (typeof window === 'undefined') {
+    return DEFAULT_OVERLAY_VISIBILITY;
+  }
+  try {
+    const raw = window.localStorage.getItem(OVERLAY_STORAGE_KEY);
+    if (!raw) {
+      return DEFAULT_OVERLAY_VISIBILITY;
+    }
+    const parsed = JSON.parse(raw) as Partial<OverlayVisibilityState>;
+    return {
+      layers: {
+        ...DEFAULT_OVERLAY_VISIBILITY.layers,
+        ...(parsed.layers ?? {}),
+      },
+      hideAll: Boolean(parsed.hideAll),
+      activeOnly: Boolean(parsed.activeOnly),
+      showVolume: parsed.showVolume === undefined ? true : Boolean(parsed.showVolume),
+    };
+  } catch {
+    return DEFAULT_OVERLAY_VISIBILITY;
+  }
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -152,6 +204,26 @@ function isEditableElement(target: EventTarget | null): boolean {
     return true;
   }
   return target.isContentEditable || target.closest('[contenteditable="true"]') !== null;
+}
+
+function upsertCandleSeries(existing: readonly Candle[], incoming: Candle): Candle[] {
+  const last = existing.at(-1);
+  if (!last) {
+    return [incoming];
+  }
+  if (incoming.openTimeUtcMs === last.openTimeUtcMs) {
+    return [...existing.slice(0, -1), incoming];
+  }
+  if (incoming.openTimeUtcMs > last.openTimeUtcMs) {
+    return [...existing, incoming];
+  }
+  const idx = existing.findIndex((c) => c.openTimeUtcMs === incoming.openTimeUtcMs);
+  if (idx >= 0) {
+    const copy = [...existing];
+    copy[idx] = incoming;
+    return copy;
+  }
+  return [...existing, incoming].sort((a, b) => a.openTimeUtcMs - b.openTimeUtcMs);
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -185,11 +257,19 @@ export function AppStateProvider({
   const [zenMode, setZenMode] = useState<boolean>(() =>
     readStoredZenMode(readStoredUiSettings().zenModeDefault),
   );
+  const [overlayVisibility, setOverlayVisibility] = useState<OverlayVisibilityState>(() =>
+    readStoredOverlayVisibility(),
+  );
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(initialSystemStatus);
   const [safetyState, setSafetyState] = useState<SafetyStateResponse | null>(initialSafetyState);
   const [settingsBundle, setSettingsBundle] = useState<SettingsBundleResponse | null>(null);
   const [watchlist, setWatchlist] = useState<readonly WatchlistItem[]>([]);
-  const [activeSymbol, setActiveSymbol] = useState<string>('BTCUSDT');
+  const [activeSymbol, setActiveSymbolState] = useState<string>('BTCUSDT');
+  const [activeTimeframe, setActiveTimeframe] = useState<Timeframe>('15m');
+  const [candles, setCandles] = useState<readonly Candle[]>([]);
+  const [candlesLoading, setCandlesLoading] = useState<boolean>(!disableNetworkBootstrap);
+  const [candlesError, setCandlesError] = useState<string | null>(null);
+  const [isResyncing, setIsResyncing] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(!disableNetworkBootstrap);
@@ -203,6 +283,20 @@ export function AppStateProvider({
   const [toasts, setToasts] = useState<readonly ToastItem[]>([]);
 
   const toastCounterRef = useRef(0);
+  const wsClientRef = useRef<WsClientHandle | null>(null);
+  const activeViewRef = useRef<{ symbol: string; tf: Timeframe }>({
+    symbol: activeSymbol,
+    tf: activeTimeframe,
+  });
+  const chartFetchSeqRef = useRef(0);
+
+  useEffect(() => {
+    activeViewRef.current = { symbol: activeSymbol, tf: activeTimeframe };
+  }, [activeSymbol, activeTimeframe]);
+
+  const setActiveSymbol = useCallback((symbol: string) => {
+    setActiveSymbolState(symbol.toUpperCase());
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -227,6 +321,18 @@ export function AppStateProvider({
     applyThemeToDocument(uiSettings.theme, uiSettings.colorBlindMode);
     writeStoredUiSettings(uiSettings);
   }, [uiSettings]);
+
+  // Persist overlay visibility locally
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      window.localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(overlayVisibility));
+    } catch {
+      // Ignore storage failures
+    }
+  }, [overlayVisibility]);
 
   // Persist zen mode per device
   useEffect(() => {
@@ -275,6 +381,119 @@ export function AppStateProvider({
     setZenMode((prev) => !prev);
   }, []);
 
+  const toggleOverlayLayer = useCallback((layer: OverlayLayerKey) => {
+    setOverlayVisibility((prev) => ({
+      ...prev,
+      hideAll: false,
+      layers: {
+        ...prev.layers,
+        [layer]: !prev.layers[layer],
+      },
+    }));
+  }, []);
+
+  const toggleHideAllOverlays = useCallback(() => {
+    setOverlayVisibility((prev) => ({
+      ...prev,
+      hideAll: !prev.hideAll,
+    }));
+  }, []);
+
+  const toggleActiveOnlyOverlays = useCallback(() => {
+    setOverlayVisibility((prev) => ({
+      ...prev,
+      activeOnly: !prev.activeOnly,
+    }));
+  }, []);
+
+  const toggleVolumeSeries = useCallback(() => {
+    setOverlayVisibility((prev) => ({
+      ...prev,
+      showVolume: !prev.showVolume,
+    }));
+  }, []);
+
+  const loadChartCandles = useCallback(
+    async (symbol: string, tf: Timeframe, useSnapshot = false) => {
+      if (disableNetworkBootstrap) {
+        return;
+      }
+      const fetchId = ++chartFetchSeqRef.current;
+      if (useSnapshot) {
+        setIsResyncing(true);
+      } else {
+        setCandlesLoading(true);
+        setCandlesError(null);
+      }
+
+      try {
+        if (useSnapshot) {
+          const snap = await fetchMarketSnapshot(symbol, tf);
+          if (fetchId !== chartFetchSeqRef.current) {
+            return;
+          }
+          setCandles(snap.candles);
+          setCandlesError(null);
+          setSystemStatus((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  feeds: {
+                    ...prev.feeds,
+                    [snap.symbol]: snap.provenance,
+                  },
+                }
+              : prev,
+          );
+        } else {
+          const res = await fetchMarketCandles(symbol, tf, 500);
+          if (fetchId !== chartFetchSeqRef.current) {
+            return;
+          }
+          setCandles(res.candles);
+          setCandlesError(null);
+          setSystemStatus((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  feeds: {
+                    ...prev.feeds,
+                    [res.symbol]: res.provenance,
+                  },
+                }
+              : prev,
+          );
+        }
+      } catch (error) {
+        if (fetchId !== chartFetchSeqRef.current) {
+          return;
+        }
+        const message =
+          error instanceof Error ? error.message : `Failed to load ${symbol} (${tf}) candles.`;
+        setCandlesError(message);
+      } finally {
+        if (fetchId === chartFetchSeqRef.current) {
+          setCandlesLoading(false);
+          setIsResyncing(false);
+        }
+      }
+    },
+    [disableNetworkBootstrap],
+  );
+
+  const refreshChartData = useCallback(async () => {
+    await loadChartCandles(activeSymbol, activeTimeframe, false);
+  }, [activeSymbol, activeTimeframe, loadChartCandles]);
+
+  // Fetch candles whenever active symbol or timeframe changes & update WS subscriptions
+  useEffect(() => {
+    if (disableNetworkBootstrap) {
+      return;
+    }
+    void loadChartCandles(activeSymbol, activeTimeframe, false);
+    wsClientRef.current?.setViewTopics(activeSymbol, activeTimeframe);
+  }, [activeSymbol, activeTimeframe, disableNetworkBootstrap, loadChartCandles]);
+
   const refreshBootstrap = useCallback(async () => {
     if (disableNetworkBootstrap) {
       return;
@@ -301,7 +520,7 @@ export function AppStateProvider({
     }
   }, [disableNetworkBootstrap]);
 
-  // Initial REST bootstrap + /ws subscription
+  // Initial REST bootstrap + multiplexed /ws subscription
   useEffect(() => {
     if (disableNetworkBootstrap) {
       return;
@@ -335,9 +554,13 @@ export function AppStateProvider({
               : prev,
           );
         }
-      } else if (frame.topic === 'system_health') {
+        return;
+      }
+
+      if (frame.topic === 'system_health') {
         const parsed = SystemHealthDeltaSchema.safeParse(frame.data);
         if (parsed.success) {
+          const feeds = parsed.data.feeds;
           setSystemStatus((prev) => {
             if (!prev) {
               return prev;
@@ -348,25 +571,71 @@ export function AppStateProvider({
                 ...prev.watchdog,
                 ...(parsed.data.status ? { status: parsed.data.status } : {}),
               },
-              ...(parsed.data.feeds ? { feeds: parsed.data.feeds } : {}),
+              ...(feeds ? { feeds } : {}),
             };
           });
+          if (feeds) {
+            setWatchlist((prev) =>
+              prev.map((item) => {
+                const updatedProv = feeds[item.symbol];
+                return updatedProv ? { ...item, provenance: updatedProv } : item;
+              }),
+            );
+          }
         }
+        return;
+      }
+
+      if (frame.topic.startsWith('market:')) {
+        const [, topicSymbol, topicTf] = frame.topic.split(':');
+        const current = activeViewRef.current;
+        if (topicSymbol !== current.symbol || topicTf !== current.tf) {
+          return;
+        }
+        const parsed = MarketCandleDeltaSchema.safeParse(frame.data);
+        if (!parsed.success) {
+          return;
+        }
+        const { candle, provenance } = parsed.data;
+        setCandles((prev) => upsertCandleSeries(prev, candle));
+        setWatchlist((prev) =>
+          prev.map((item) =>
+            item.symbol === topicSymbol ? { ...item, lastPrice: candle.close, provenance } : item,
+          ),
+        );
+        setSystemStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                feeds: {
+                  ...prev.feeds,
+                  [topicSymbol]: provenance,
+                },
+              }
+            : prev,
+        );
       }
     };
 
-    const disconnect = connectLiqoraWs({
+    const wsClient = connectLiqoraWs({
+      initialView: activeViewRef.current,
       onConnectionChange: setWsConnected,
       onFrame: handleFrame,
-      onResyncNeeded: () => {
+      onResyncNeeded: (topic) => {
         void refreshBootstrap();
+        const current = activeViewRef.current;
+        if (topic === 'reconnect' || topic.startsWith('market:') || topic.startsWith('overlays:')) {
+          void loadChartCandles(current.symbol, current.tf, true);
+        }
       },
     });
+    wsClientRef.current = wsClient;
 
     return () => {
-      disconnect();
+      wsClient.disconnect();
+      wsClientRef.current = null;
     };
-  }, [disableNetworkBootstrap, refreshBootstrap]);
+  }, [disableNetworkBootstrap, loadChartCandles, refreshBootstrap]);
 
   const updateUi = useCallback(
     async (patch: Partial<UiSettings>) => {
@@ -505,7 +774,22 @@ export function AppStateProvider({
         return;
       }
 
-      if (key === 'z') {
+      if (key === '1') {
+        event.preventDefault();
+        setActiveTimeframe('15m');
+      } else if (key === '2') {
+        event.preventDefault();
+        setActiveTimeframe('1h');
+      } else if (key === '3') {
+        event.preventDefault();
+        setActiveTimeframe('4h');
+      } else if (key === '4') {
+        event.preventDefault();
+        setActiveTimeframe('1D');
+      } else if (key === 'o') {
+        event.preventDefault();
+        toggleHideAllOverlays();
+      } else if (key === 'z') {
         event.preventDefault();
         toggleZenMode();
       } else if (key === 't') {
@@ -526,6 +810,7 @@ export function AppStateProvider({
     mobileStatusSheetOpen,
     moreSheetOpen,
     shortcutHelpOpen,
+    toggleHideAllOverlays,
     toggleZenMode,
   ]);
 
@@ -560,6 +845,18 @@ export function AppStateProvider({
       watchlist,
       activeSymbol,
       setActiveSymbol,
+      activeTimeframe,
+      setActiveTimeframe,
+      candles,
+      candlesLoading,
+      candlesError,
+      isResyncing,
+      refreshChartData,
+      overlayVisibility,
+      toggleOverlayLayer,
+      toggleHideAllOverlays,
+      toggleActiveOnlyOverlays,
+      toggleVolumeSeries,
       wsConnected,
       backendError,
       isBootstrapping,
@@ -587,25 +884,37 @@ export function AppStateProvider({
       activeFeedProvenance,
       activeScreen,
       activeSymbol,
+      activeTimeframe,
       backendError,
+      candles,
+      candlesError,
+      candlesLoading,
       commandPaletteOpen,
       cycleDisplayTimezone,
       disarmDialogOpen,
       dismissToast,
       emergencyStopEngaged,
       isBootstrapping,
+      isResyncing,
       mobileStatusSheetOpen,
       moreSheetOpen,
       nowUtcMs,
+      overlayVisibility,
       pushToast,
       refreshBootstrap,
+      refreshChartData,
       safetyState,
+      setActiveSymbol,
       setScreen,
       settingsBundle,
       shortcutHelpOpen,
       submitDisarm,
       systemStatus,
       toasts,
+      toggleActiveOnlyOverlays,
+      toggleHideAllOverlays,
+      toggleOverlayLayer,
+      toggleVolumeSeries,
       toggleZenMode,
       triggerEmergencyStop,
       uiSettings,

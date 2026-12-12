@@ -162,13 +162,18 @@ export function registerMarketRoutes(app: FastifyInstance, deps: MarketRouteDeps
       const lookbackMs = tf === '1D' ? 60 * 24 * 60 * 60 * 1000 : 4 * 24 * 60 * 60 * 1000;
 
       let candles = [...deps.ringBuffer.get(deps.marketAdapter.id, symbol, tf)];
-      if (candles.length === 0) {
+      if (candles.length < 3) {
+        const latestBuffered = candles.at(-1);
         candles = await deps.marketAdapter.getHistory(symbol, tf, {
           fromUtcMs: Math.max(0, nowUtcMs - lookbackMs),
           toUtcMs: nowUtcMs,
           limit: 500,
         });
         deps.ringBuffer.seed(deps.marketAdapter.id, symbol, tf, candles);
+        if (latestBuffered) {
+          deps.ringBuffer.upsertCandle(deps.marketAdapter.id, symbol, tf, latestBuffered);
+          candles = [...deps.ringBuffer.get(deps.marketAdapter.id, symbol, tf)];
+        }
       }
 
       const cursor = deps.wsHub.getTopicCursor(`market:${symbol}:${tf}`);

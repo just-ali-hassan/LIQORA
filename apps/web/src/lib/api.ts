@@ -1,5 +1,7 @@
 import {
   ApiErrorResponseSchema,
+  MarketCandlesResponseSchema,
+  MarketSnapshotSchema,
   SafetyStateResponseSchema,
   SettingRecordSchema,
   SettingsBundleResponseSchema,
@@ -7,10 +9,13 @@ import {
   WatchlistItemSchema,
   apiSuccessSchema,
   z,
+  type MarketCandlesResponse,
+  type MarketSnapshot,
   type SafetyStateResponse,
   type SettingRecord,
   type SettingsBundleResponse,
   type SystemStatus,
+  type Timeframe,
   type UiSettings,
   type WatchlistItem,
 } from '@liqora/contracts';
@@ -109,4 +114,25 @@ export function updateUiSettings(ui: UiSettings): Promise<SettingRecord> {
 
 export function fetchWatchlist(): Promise<WatchlistItem[]> {
   return requestJson('/api/v1/watchlist', z.array(WatchlistItemSchema));
+}
+
+export function fetchMarketCandles(
+  symbol: string,
+  tf: Timeframe,
+  limit = 500,
+): Promise<MarketCandlesResponse> {
+  const params = new URLSearchParams({
+    symbol: symbol.toUpperCase(),
+    tf,
+    limit: String(limit),
+  });
+  return requestJson(`/api/v1/market/candles?${params.toString()}`, MarketCandlesResponseSchema);
+}
+
+export function fetchMarketSnapshot(symbol: string, tf: Timeframe): Promise<MarketSnapshot> {
+  const params = new URLSearchParams({
+    symbol: symbol.toUpperCase(),
+    tf,
+  });
+  return requestJson(`/api/v1/snapshots/market?${params.toString()}`, MarketSnapshotSchema);
 }

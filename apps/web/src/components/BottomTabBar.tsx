@@ -31,7 +31,7 @@ export function BottomTabBar() {
               aria-current={isActive ? 'page' : undefined}
               data-testid={`mobile-tab-${screenId}`}
               className={`flex min-h-[56px] min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[6px] px-1 text-[11px] font-medium ${
-                isActive ? 'text-accent' : 'text-text-secondary'
+                isActive ? 'text-accent-strong' : 'text-text-secondary'
               }`}
             >
               <Icon className="h-5 w-5" aria-hidden="true" />
@@ -46,7 +46,7 @@ export function BottomTabBar() {
           aria-expanded={moreSheetOpen}
           data-testid="mobile-tab-more"
           className={`flex min-h-[56px] min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[6px] px-1 text-[11px] font-medium ${
-            isMoreActive ? 'text-accent' : 'text-text-secondary'
+            isMoreActive ? 'text-accent-strong' : 'text-text-secondary'
           }`}
         >
           <MoreHorizontal className="h-5 w-5" aria-hidden="true" />

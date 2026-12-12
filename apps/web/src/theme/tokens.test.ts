@@ -31,6 +31,8 @@ describe('theme/tokens WCAG 2.2 AA & color-blind isolation', () => {
         expect(contrastRatio(theme.textPrimary, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(theme.textSecondary, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(theme.textMuted, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(theme.okText, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(theme.bearText, surface)).toBeGreaterThanOrEqual(4.5);
       }
 
       expect(contrastRatio(theme.borderStrong, theme.bgOverlay)).toBeGreaterThanOrEqual(3.0);

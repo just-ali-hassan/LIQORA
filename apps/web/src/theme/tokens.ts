@@ -16,6 +16,7 @@ export interface ThemeTokens {
   readonly accentOnFill: string;
   readonly bull: string;
   readonly bear: string;
+  readonly bearText: string;
   readonly warn: string;
   readonly warnText: string;
   readonly warnOnFill: string;
@@ -77,6 +78,7 @@ export const DARK_THEME: ThemeTokens = {
   accentOnFill: '#0B1117',
   bull: '#22C55E',
   bear: '#EF4444',
+  bearText: '#F87171',
   warn: '#F59E0B',
   warnText: '#F59E0B',
   warnOnFill: '#0B1117',
@@ -104,13 +106,14 @@ export const LIGHT_THEME: ThemeTokens = {
   accentOnFill: '#FFFFFF',
   bull: '#16A34A',
   bear: '#DC2626',
+  bearText: '#B91C1C',
   warn: '#B45309',
   warnText: '#B45309',
   warnOnFill: '#FFFFFF',
   danger: '#BE123C',
   dangerOnFill: '#FFFFFF',
   ok: '#059669',
-  okText: '#047857',
+  okText: '#065F46',
   neutralState: '#475569',
   neutralText: '#475569',
 };
@@ -168,6 +171,7 @@ export function toCssVariables(tokens: ThemeTokens): Record<`--${string}`, strin
     '--accent-on-fill': tokens.accentOnFill,
     '--bull': tokens.bull,
     '--bear': tokens.bear,
+    '--bear-text': tokens.bearText,
     '--warn': tokens.warn,
     '--warn-text': tokens.warnText,
     '--warn-on-fill': tokens.warnOnFill,

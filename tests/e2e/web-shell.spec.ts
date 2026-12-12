@@ -9,6 +9,18 @@ async function assertZeroAxeViolations(page: Page, label: string) {
 }
 
 test.describe('LIQORA Slice 1C Web Shell E2E & WCAG 2.2 AA', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.put('/api/v1/settings/ui', {
+      data: {
+        theme: 'dark',
+        colorBlindMode: false,
+        timezone: 'America/New_York',
+        privacyMask: false,
+        zenModeDefault: false,
+      },
+    });
+  });
+
   test('renders SafetyStatusBar, navigates screens, verifies E-Stop persistence, Settings, Command Palette, and WCAG 2.2 AA', async ({
     page,
   }, testInfo) => {

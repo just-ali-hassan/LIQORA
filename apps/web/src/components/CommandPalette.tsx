@@ -7,7 +7,7 @@ import { SCREEN_ICONS } from './NavRail.js';
 
 interface PaletteAction {
   readonly id: string;
-  readonly group: 'Navigation' | 'Preferences' | 'Safety';
+  readonly group: 'Symbols' | 'Timeframes' | 'Navigation' | 'Preferences' | 'Safety';
   readonly label: string;
   readonly keywords: string;
   readonly badge?: string;
@@ -19,6 +19,13 @@ export function CommandPalette() {
     commandPaletteOpen,
     setCommandPaletteOpen,
     setScreen,
+    watchlist,
+    activeSymbol,
+    setActiveSymbol,
+    activeTimeframe,
+    setActiveTimeframe,
+    toggleHideAllOverlays,
+    overlayVisibility,
     uiSettings,
     updateUi,
     toggleZenMode,
@@ -42,6 +49,37 @@ export function CommandPalette() {
   }, [commandPaletteOpen]);
 
   const actions = useMemo<PaletteAction[]>(() => {
+    const symbolList =
+      watchlist.length > 0
+        ? watchlist.map((w) => w.symbol)
+        : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUUSD', 'EURUSD', 'NAS100'];
+
+    const symbolActions: PaletteAction[] = symbolList.map((symbol) => ({
+      id: `sym-${symbol}`,
+      group: 'Symbols',
+      label: `Switch Symbol: ${symbol}`,
+      keywords: `symbol chart ${symbol}`,
+      badge: activeSymbol === symbol ? 'Active' : 'MOCK',
+      run: () => {
+        setActiveSymbol(symbol);
+        setScreen('chart');
+        setCommandPaletteOpen(false);
+      },
+    }));
+
+    const tfActions: PaletteAction[] = (['15m', '1h', '4h', '1D'] as const).map((tf) => ({
+      id: `tf-${tf}`,
+      group: 'Timeframes',
+      label: `Set Timeframe: ${tf}`,
+      keywords: `timeframe tf ${tf}`,
+      badge: activeTimeframe === tf ? 'Active' : tf,
+      run: () => {
+        setActiveTimeframe(tf);
+        setScreen('chart');
+        setCommandPaletteOpen(false);
+      },
+    }));
+
     const navActions: PaletteAction[] = SCREENS.map((screen) => ({
       id: `nav-${screen.id}`,
       group: 'Navigation',
@@ -86,6 +124,19 @@ export function CommandPalette() {
         badge: uiSettings.colorBlindMode ? 'On' : 'Off',
         run: () => {
           void updateUi({ colorBlindMode: !uiSettings.colorBlindMode });
+          setCommandPaletteOpen(false);
+        },
+      },
+      {
+        id: 'overlays-hide-all',
+        group: 'Preferences',
+        label: overlayVisibility.hideAll
+          ? 'Show All SMC/ICT Placeholder Overlays'
+          : 'Hide All SMC/ICT Placeholder Overlays',
+        keywords: 'overlay layers smc ict hide show O',
+        badge: 'O',
+        run: () => {
+          toggleHideAllOverlays();
           setCommandPaletteOpen(false);
         },
       },
@@ -139,19 +190,33 @@ export function CommandPalette() {
           },
     ];
 
-    return [...navActions, ...prefActions, ...tzActions, ...safetyActions];
+    return [
+      ...symbolActions,
+      ...tfActions,
+      ...navActions,
+      ...prefActions,
+      ...tzActions,
+      ...safetyActions,
+    ];
   }, [
+    activeSymbol,
+    activeTimeframe,
     emergencyStopEngaged,
+    overlayVisibility.hideAll,
+    setActiveSymbol,
+    setActiveTimeframe,
     setCommandPaletteOpen,
     setDisarmDialogOpen,
     setScreen,
     setShortcutHelpOpen,
+    toggleHideAllOverlays,
     toggleZenMode,
     triggerEmergencyStop,
     uiSettings.colorBlindMode,
     uiSettings.theme,
     uiSettings.timezone,
     updateUi,
+    watchlist,
     zenMode,
   ]);
 

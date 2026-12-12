@@ -85,6 +85,7 @@ Raw hex color literals are forbidden inside UI and charting components (enforced
 | :--- | :--- | :--- | :--- |
 | `--bull` | `#22C55E` | `#16A34A` | `#3B82F6` (Blue) |
 | `--bear` | `#EF4444` | `#DC2626` | `#F97316` (Orange) |
+| `--bear-text` | `#F87171` | `#B91C1C` | WCAG AA contrast-safe bearish HUD/watchlist text |
 
 ### 3.3 Reserved Safety Tokens (Strict Semantic Reservation)
 
@@ -92,7 +93,7 @@ Raw hex color literals are forbidden inside UI and charting components (enforced
 | :--- | :--- | :--- | :--- |
 | `--warn` | `#F59E0B` | `#B45309` | `MOCK DATA` badges, `STALE` feed warnings, `DEGRADED` watchdog |
 | `--danger` | `#E11D48` | `#BE123C` | `EMERGENCY STOP`, `LIVE ARMED` / live-order actions, `CRITICAL` watchdog |
-| `--ok` | `#10B981` | `#059669` | `HEALTHY` feed status, Watchdog `OK` |
+| `--ok` / `--ok-text` | `#10B981` | `#059669` / `#065F46` | `HEALTHY` feed status, Watchdog `OK` |
 | `--neutral-state` | `#64748B` | `#475569` | `MARKET_CLOSED`, `Planned — Phase X` badges |
 
 **Reservation Rules:**
