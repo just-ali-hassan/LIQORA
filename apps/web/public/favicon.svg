@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="LIQORA icon">
+  <rect width="512" height="512" rx="112" fill="#0B1117"/>
+  <path d="M160 120h56v216h136v56H160z" fill="#22D3EE"/>
+  <rect x="248" y="120" width="104" height="24" rx="12" fill="#22D3EE" opacity="0.45"/>
+  <rect x="248" y="176" width="72" height="24" rx="12" fill="#22D3EE" opacity="0.75"/>
+</svg>

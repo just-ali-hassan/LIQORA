@@ -1,9 +1,12 @@
 node_modules/
 .pnpm-store/
 dist/
+dist-types/
 build/
 *.tsbuildinfo
 coverage/
+playwright-report/
+test-results/
 .env
 .env.*
 !.env.example
@@ -12,6 +15,7 @@ coverage/
 .cursor/mcp.json
 .gemini/mcp.json
 .tmp/
+.obsidian/
 *.db
 *.db-wal
 *.db-shm

@@ -1,0 +1,97 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --color-bg-base: var(--bg-base);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-bg-overlay: var(--bg-overlay);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-teal: var(--accent-teal);
+  --color-accent-on-fill: var(--accent-on-fill);
+  --color-bull: var(--bull);
+  --color-bear: var(--bear);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-warn-on-fill: var(--warn-on-fill);
+  --color-danger: var(--danger);
+  --color-danger-on-fill: var(--danger-on-fill);
+  --color-ok: var(--ok);
+  --color-ok-text: var(--ok-text);
+  --color-neutral-state: var(--neutral-state);
+  --color-neutral-text: var(--neutral-text);
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overscroll-behavior-y: contain;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.warn-striped-badge {
+  background-color: var(--warn);
+  color: var(--warn-on-fill);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(0, 0, 0, 0.14) 6px,
+    rgba(0, 0, 0, 0.14) 10px
+  );
+}
+
+.warn-striped-subtle {
+  border-color: var(--warn);
+  color: var(--warn-text);
+  background-color: var(--bg-elevated);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 8px,
+    color-mix(in srgb, var(--warn) 10%, transparent) 8px,
+    color-mix(in srgb, var(--warn) 10%, transparent) 12px
+  );
+}
+
+.estop-instant {
+  transition: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

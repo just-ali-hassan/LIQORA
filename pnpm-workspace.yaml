@@ -8,3 +8,4 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - fastify@5.12.9
+  - lucide-react@1.90.0

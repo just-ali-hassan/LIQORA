@@ -1,7 +1,10 @@
 node_modules/
 dist/
+dist-types/
 build/
 coverage/
+playwright-report/
+test-results/
 .tmp/
 pnpm-lock.yaml
 packages/storage/drizzle/

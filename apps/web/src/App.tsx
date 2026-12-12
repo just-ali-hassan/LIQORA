@@ -1,0 +1,58 @@
+import { BottomTabBar } from './components/BottomTabBar.js';
+import { ChartWorkspaceSlot } from './components/ChartWorkspaceSlot.js';
+import { CommandPalette } from './components/CommandPalette.js';
+import { NavRail } from './components/NavRail.js';
+import { PlaceholderScreen } from './components/PlaceholderScreen.js';
+import { SafetyStatusBar } from './components/SafetyStatusBar.js';
+import { SettingsScreen } from './components/SettingsScreen.js';
+import { ShortcutHelpModal } from './components/ShortcutHelpModal.js';
+import { ToastContainer } from './components/ToastContainer.js';
+import { TypedConfirmDialog } from './components/TypedConfirmDialog.js';
+import { SCREEN_MAP } from './lib/screens.js';
+import {
+  AppStateProvider,
+  useAppState,
+  type AppStateProviderProps,
+} from './state/AppStateContext.js';
+
+function AppShell() {
+  const { activeScreen } = useAppState();
+  const screenDef = SCREEN_MAP[activeScreen];
+
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden bg-bg-base text-text-primary">
+      {/* Persistent Safety Status Bar — always visible on desktop, mobile, and Zen Mode */}
+      <SafetyStatusBar />
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <NavRail />
+
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {activeScreen === 'chart' ? (
+            <ChartWorkspaceSlot />
+          ) : activeScreen === 'settings' ? (
+            <SettingsScreen />
+          ) : (
+            <PlaceholderScreen screen={screenDef} />
+          )}
+        </main>
+      </div>
+
+      <BottomTabBar />
+      <ToastContainer />
+      <CommandPalette />
+      <ShortcutHelpModal />
+      <TypedConfirmDialog />
+    </div>
+  );
+}
+
+export type AppProps = Omit<AppStateProviderProps, 'children'>;
+
+export function App(props: AppProps) {
+  return (
+    <AppStateProvider {...props}>
+      <AppShell />
+    </AppStateProvider>
+  );
+}

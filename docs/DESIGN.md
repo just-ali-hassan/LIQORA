@@ -71,10 +71,10 @@ Raw hex color literals are forbidden inside UI and charting components (enforced
 | `--bg-elevated` | `#17222D` | `#FFFFFF` | Chart headers, dropdowns, popovers |
 | `--bg-overlay` | `#1E2B38` | `#EEF2F6` | Hover states, modals, command palette |
 | `--border-subtle` | `#243241` | `#D0D7DE` | Panel dividers, hairlines |
-| `--border-strong` | `#334355` | `#AFB8C1` | Interactive control borders, focus frames |
+| `--border-strong` | `#607790` | `#6E7F91` | Interactive control borders, focus frames |
 | `--text-primary` | `#E6EDF3` | `#0F172A` | Primary headings, active values |
 | `--text-secondary` | `#9FB0C0` | `#475569` | Labels, checklists, table metadata |
-| `--text-muted` | `#6B7C8F` | `#64748B` | Captions, disabled states, placeholders |
+| `--text-muted` | `#8596A8` | `#52637A` | Captions, disabled states, placeholders (WCAG AA contrast-safe) |
 | `--accent` | `#22D3EE` | `#0891B2` | Liquidity brand accent, active focus ring |
 | `--accent-strong` | `#06B6D4` | `#0E7490` | Primary active buttons, selected tabs |
 | `--accent-teal` | `#14B8A6` | `#0F766E` | Secondary accents, NY AM session tint |
