@@ -77,14 +77,14 @@ export const SCREENS: readonly ScreenDefinition[] = [
     label: 'Strategy Builder',
     mobileLabel: 'Strategy',
     phase: 5,
-    activeInPhase1: false,
+    activeInPhase1: true,
     plannedBadge: FEATURE_FLAGS.CUSTOM_STRATEGY_BUILDER.plannedLabel,
     summary:
       'Versioned SMC/ICT parameter editor and closed Rule AST builder with owner-reviewed natural-language translation.',
     capabilities: [
-      'Immutable strategy_versions history with paramsHash verification',
+      'Immutable strategy_versions history with strategyHash verification',
       'Natural-language to closed Rule AST draft translator',
-      'Per-symbol enable/disable switches (disabled by default on creation)',
+      'Explicit single-active activation controls (disabled by default on creation)',
     ],
     flag: FEATURE_FLAGS.CUSTOM_STRATEGY_BUILDER,
   },

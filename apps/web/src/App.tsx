@@ -8,6 +8,7 @@ import { SafetyStatusBar } from './components/SafetyStatusBar.js';
 import { SettingsScreen } from './components/SettingsScreen.js';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal.js';
 import { SignalDetailsScreen } from './components/SignalDetailsScreen.js';
+import { StrategyBuilderScreen } from './components/StrategyBuilderScreen.js';
 import { ToastContainer } from './components/ToastContainer.js';
 import { TypedConfirmDialog } from './components/TypedConfirmDialog.js';
 import { SCREEN_MAP } from './lib/screens.js';
@@ -36,6 +37,8 @@ function AppShell() {
             <ChartWorkspaceSlot />
           ) : activeScreen === 'signals' ? (
             <SignalDetailsScreen />
+          ) : activeScreen === 'strategy' ? (
+            <StrategyBuilderScreen />
           ) : activeScreen === 'settings' ? (
             <SettingsScreen />
           ) : (

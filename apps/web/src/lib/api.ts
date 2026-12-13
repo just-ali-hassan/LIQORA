@@ -11,14 +11,21 @@ import {
   SettingsBundleResponseSchema,
   SignalRecordSchema,
   SignalsListResponseSchema,
+  StrategyDetailResponseSchema,
   StrategySummarySchema,
+  StrategyVersionRecordSchema,
   SystemHealthSchema,
   SystemStatusSchema,
+  TranslateStrategyResultSchema,
+  ValidateStrategyResponseSchema,
   WatchlistItemSchema,
   apiSuccessSchema,
   z,
   type AiExplanationResult,
   type AnalysisSnapshotPayload,
+  type CloneStrategyRequest,
+  type CreateStrategyRequest,
+  type CreateStrategyVersionRequest,
   type DataProvenance,
   type MarketCandlesResponse,
   type MarketProviderInfo,
@@ -28,23 +35,40 @@ import {
   type SettingsBundleResponse,
   type SetupGrade,
   type SignalRecord,
+  type StrategyDetailResponse,
   type StrategySummary,
+  type StrategyVersionRecord,
   type SystemHealth,
   type SystemStatus,
   type Timeframe,
+  type TranslateStrategyRequest,
+  type TranslateStrategyResult,
   type UiSettings,
+  type UpdateStrategyRequest,
+  type ValidateStrategyRequest,
+  type ValidateStrategyResponse,
   type WatchlistItem,
 } from '@liqora/contracts';
 
 export class ApiClientError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly details: Readonly<Record<string, unknown>> | undefined;
+  readonly retryAfterSec: number | undefined;
 
-  constructor(code: string, message: string, status: number) {
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    details?: Readonly<Record<string, unknown>>,
+    retryAfterSec?: number,
+  ) {
     super(message);
     this.name = 'ApiClientError';
     this.code = code;
     this.status = status;
+    this.details = details;
+    this.retryAfterSec = retryAfterSec;
   }
 }
 
@@ -67,18 +91,31 @@ async function requestJsonWithMeta<TData>(
   const payload = (await response.json()) as unknown;
 
   if (!response.ok) {
+    const retryHeader = response.headers.get('Retry-After');
+    const parsedRetryHeader =
+      retryHeader !== null && /^\d+$/.test(retryHeader.trim())
+        ? Number.parseInt(retryHeader.trim(), 10)
+        : undefined;
     const parsedErr = ApiErrorResponseSchema.safeParse(payload);
     if (parsedErr.success) {
+      const detailsRetry =
+        typeof parsedErr.data.error.details?.['retryAfterSec'] === 'number'
+          ? parsedErr.data.error.details['retryAfterSec']
+          : undefined;
       throw new ApiClientError(
         parsedErr.data.error.code,
         parsedErr.data.error.message,
         response.status,
+        parsedErr.data.error.details,
+        parsedRetryHeader ?? detailsRetry,
       );
     }
     throw new ApiClientError(
       'HTTP_ERROR',
       `Request failed with status ${response.status}`,
       response.status,
+      undefined,
+      parsedRetryHeader,
     );
   }
 
@@ -235,8 +272,107 @@ export function fetchSignalById(id: string): Promise<SignalRecord> {
   return requestJson(`/api/v1/signals/${encodeURIComponent(id)}`, SignalRecordSchema);
 }
 
-export function fetchStrategies(): Promise<StrategySummary[]> {
-  return requestJson('/api/v1/strategies', z.array(StrategySummarySchema));
+export function fetchStrategies(includeArchived = false): Promise<StrategySummary[]> {
+  const qs = includeArchived ? '?includeArchived=true' : '';
+  return requestJson(`/api/v1/strategies${qs}`, z.array(StrategySummarySchema));
+}
+
+export function fetchStrategyDetail(id: string): Promise<StrategyDetailResponse> {
+  return requestJson(`/api/v1/strategies/${encodeURIComponent(id)}`, StrategyDetailResponseSchema);
+}
+
+export function fetchStrategyVersions(id: string): Promise<StrategyVersionRecord[]> {
+  return requestJson(
+    `/api/v1/strategies/${encodeURIComponent(id)}/versions`,
+    z.array(StrategyVersionRecordSchema),
+  );
+}
+
+export function validateStrategyDraft(
+  payload: ValidateStrategyRequest,
+): Promise<ValidateStrategyResponse> {
+  return requestJson('/api/v1/strategies/validate', ValidateStrategyResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createStrategy(payload: CreateStrategyRequest): Promise<StrategySummary> {
+  return requestJson('/api/v1/strategies', StrategySummarySchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createStrategyVersion(
+  id: string,
+  payload: CreateStrategyVersionRequest,
+): Promise<StrategySummary> {
+  return requestJson(
+    `/api/v1/strategies/${encodeURIComponent(id)}/versions`,
+    StrategySummarySchema,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function cloneStrategy(
+  id: string,
+  payload: CloneStrategyRequest = {},
+): Promise<StrategySummary> {
+  return requestJson(`/api/v1/strategies/${encodeURIComponent(id)}/clone`, StrategySummarySchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateStrategy(
+  id: string,
+  payload: UpdateStrategyRequest,
+): Promise<StrategySummary> {
+  return requestJson(`/api/v1/strategies/${encodeURIComponent(id)}`, StrategySummarySchema, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function activateStrategy(id: string): Promise<StrategySummary> {
+  return requestJson(
+    `/api/v1/strategies/${encodeURIComponent(id)}/activate`,
+    StrategySummarySchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    },
+  );
+}
+
+export function deactivateStrategy(id: string): Promise<StrategySummary> {
+  return requestJson(
+    `/api/v1/strategies/${encodeURIComponent(id)}/deactivate`,
+    StrategySummarySchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    },
+  );
+}
+
+export function archiveStrategy(id: string): Promise<StrategySummary> {
+  return requestJson(`/api/v1/strategies/${encodeURIComponent(id)}`, StrategySummarySchema, {
+    method: 'DELETE',
+  });
+}
+
+export function translateStrategyNl(
+  payload: TranslateStrategyRequest,
+): Promise<TranslateStrategyResult> {
+  return requestJson('/api/v1/strategies/translate', TranslateStrategyResultSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function explainSignal(

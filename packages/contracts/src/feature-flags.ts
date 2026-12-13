@@ -36,8 +36,8 @@ export const FEATURE_FLAGS = {
   },
   CUSTOM_STRATEGY_BUILDER: {
     phase: 5,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 5',
+    enabled: true,
+    plannedLabel: 'Phase 5',
     description: 'Declarative Rule AST + NL translator + Strategy Builder UI',
   },
   BACKTEST_REPLAY_PAPER: {

@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Layers } from 'lucide-react';
 import { FEATURE_FLAGS } from '@liqora/contracts';
 import { formatProvenanceLabel } from '../lib/provenance.js';
+import { formatStrategyLabel } from '../lib/strategy-ast.js';
 import { formatTimestampInTimezone } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 import {
@@ -31,6 +32,7 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
     nowUtcMs,
     setScreen,
     setSelectedSignalId,
+    resolveStrategyDisplay,
     systemStatus,
     aiExplanationsBySignalId,
     aiExplanationLoadingIds,
@@ -63,6 +65,9 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
   const passedCount = displayedSignal ? displayedSignal.evidence.passedRulesCount : 0;
   const mtfConfluence =
     displayedSignal?.evidence.mtfConfluence ?? analysisSnapshot?.mtfConfluence ?? null;
+  const strategyDisplay = resolveStrategyDisplay(
+    analysisSnapshot?.strategyVersionId ?? displayedSignal?.strategyVersionId,
+  );
 
   return (
     <aside
@@ -103,7 +108,12 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
           </div>
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] text-text-secondary">
-            <span>SMC-ICT Baseline v1</span>
+            <span
+              data-testid="analysis-active-strategy"
+              className="font-semibold text-text-primary"
+            >
+              {formatStrategyLabel(strategyDisplay.name, strategyDisplay.versionNumber)}
+            </span>
             <span className="tabular-nums">Analyzed at {analyzedAtLabel}</span>
           </div>
           <div

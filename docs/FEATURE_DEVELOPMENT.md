@@ -140,10 +140,11 @@ Custom strategies compose rules strictly inside a versioned, bounded declarative
 ```
 
 ### 5.2 AI Translation & Safe Owner Review Workflow
-1. Owner enters strategy rules in plain language.
+1. Owner enters strategy rules in plain language in `StrategyBuilderScreen` (`apps/web`).
 2. `POST /api/v1/strategies/translate` calls `ai-layer` to emit `{ draftParams, draftRuleAst, reverseTranslationPlainEnglish }`.
 3. Backend validates the draft strictly via Zod and returns both the AST and a **deterministic plain-English reverse-translation** generated directly from the AST (so the owner verifies exact machine logic).
-4. Saving creates a new immutable `strategy_versions` row with `strategies.is_enabled = 0` (**disabled by default**)—the owner must explicitly inspect and toggle `enabled` before evaluation or backtesting.
+4. `StrategyBuilderScreen` presents a **review-before-apply preview** (`GEMINI`, `OLLAMA LOCAL`, or `DETERMINISTIC ONLY` badge + reverse-translation + explicit **"Apply to Draft"** action), handling `429 RATE_LIMITED`, `422` AST rejections, and `503 AI_UNAVAILABLE` cleanly without blocking manual Rule AST editing or validation (`POST /api/v1/strategies/validate`).
+5. Saving creates a new immutable `strategy_versions` row with `strategies.is_enabled = 0` (**disabled by default**)—the owner must explicitly inspect and toggle `Activate` before evaluation or backtesting, with the active strategy name & version surfaced across Chart Workspace, Analysis Panel, and Signal Details.
 
 ---
 

@@ -30,6 +30,7 @@ import {
   type SettingsBundleResponse,
   type SetupGrade,
   type SignalRecord,
+  type StrategySummary,
   type SystemHealth,
   type SystemStatus,
   type Timeframe,
@@ -44,6 +45,8 @@ import {
 } from '../charting/types.js';
 import {
   ApiClientError,
+  activateStrategy,
+  deactivateStrategy,
   disarmEmergencyStop,
   engageEmergencyStop,
   explainSignal,
@@ -54,6 +57,7 @@ import {
   fetchSafetyState,
   fetchSettings,
   fetchSignalsList,
+  fetchStrategies,
   fetchSystemHealth,
   fetchSystemStatus,
   fetchWatchlist,
@@ -68,6 +72,13 @@ export interface ToastItem {
   readonly id: string;
   readonly severity: 'info' | 'warn' | 'critical';
   readonly message: string;
+}
+
+export interface StrategyDisplayInfo {
+  readonly name: string;
+  readonly slug: string;
+  readonly versionNumber: number;
+  readonly isDefault: boolean;
 }
 
 export interface AppStateContextValue {
@@ -98,6 +109,14 @@ export interface AppStateContextValue {
   readonly signalsProvenance: DataProvenance | null;
   readonly signalsLoading: boolean;
   readonly signalsError: string | null;
+  readonly strategies: readonly StrategySummary[];
+  readonly strategiesLoading: boolean;
+  readonly strategiesError: string | null;
+  readonly activeStrategy: StrategySummary | null;
+  readonly resolveStrategyDisplay: (strategyVersionId?: string | null) => StrategyDisplayInfo;
+  readonly refreshStrategies: (includeArchived?: boolean) => Promise<void>;
+  readonly activateStrategyById: (id: string) => Promise<StrategySummary>;
+  readonly deactivateStrategyById: (id: string) => Promise<StrategySummary>;
   readonly selectedSignalId: string | null;
   readonly setSelectedSignalId: (id: string | null) => void;
   readonly aiExplanationsBySignalId: Readonly<Record<string, AiExplanationResult>>;
@@ -291,6 +310,7 @@ export interface AppStateProviderProps {
   readonly initialSafetyState?: SafetyStateResponse | null;
   readonly initialAnalysisSnapshot?: AnalysisSnapshotPayload | null;
   readonly initialSignals?: readonly SignalRecord[];
+  readonly initialStrategies?: readonly StrategySummary[];
 }
 
 export function AppStateProvider({
@@ -304,6 +324,7 @@ export function AppStateProvider({
   initialSafetyState = null,
   initialAnalysisSnapshot = null,
   initialSignals = [],
+  initialStrategies = [],
 }: AppStateProviderProps) {
   const [activeScreen, setActiveScreen] = useState<ScreenId>(() => {
     if (initialScreen) {
@@ -345,6 +366,9 @@ export function AppStateProvider({
   );
   const [signalsLoading, setSignalsLoading] = useState<boolean>(false);
   const [signalsError, setSignalsError] = useState<string | null>(null);
+  const [strategies, setStrategies] = useState<readonly StrategySummary[]>(initialStrategies);
+  const [strategiesLoading, setStrategiesLoading] = useState<boolean>(false);
+  const [strategiesError, setStrategiesError] = useState<string | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(
     initialSignals[0]?.id ?? null,
   );
@@ -830,18 +854,77 @@ export function AppStateProvider({
     }
   }, [disableNetworkBootstrap]);
 
+  const refreshStrategies = useCallback(
+    async (includeArchived = false) => {
+      if (disableNetworkBootstrap) {
+        return;
+      }
+      setStrategiesLoading(true);
+      setStrategiesError(null);
+      try {
+        const list = await fetchStrategies(includeArchived);
+        if (Array.isArray(list)) {
+          setStrategies(list);
+        }
+      } catch (error) {
+        setStrategiesError(error instanceof Error ? error.message : 'Failed to load strategies.');
+      } finally {
+        setStrategiesLoading(false);
+      }
+    },
+    [disableNetworkBootstrap],
+  );
+
+  const activateStrategyById = useCallback(
+    async (id: string): Promise<StrategySummary> => {
+      const updated = await activateStrategy(id);
+      if (!disableNetworkBootstrap) {
+        await refreshStrategies();
+        await loadChartCandles(activeViewRef.current.symbol, activeViewRef.current.tf, false);
+        await refreshSignals();
+      } else {
+        setStrategies((prev) =>
+          prev.map((s) => ({
+            ...s,
+            isEnabled: s.id === updated.id,
+          })),
+        );
+      }
+      return updated;
+    },
+    [disableNetworkBootstrap, loadChartCandles, refreshSignals, refreshStrategies],
+  );
+
+  const deactivateStrategyById = useCallback(
+    async (id: string): Promise<StrategySummary> => {
+      const updated = await deactivateStrategy(id);
+      if (!disableNetworkBootstrap) {
+        await refreshStrategies();
+        await loadChartCandles(activeViewRef.current.symbol, activeViewRef.current.tf, false);
+        await refreshSignals();
+      } else {
+        setStrategies((prev) =>
+          prev.map((s) => (s.id === updated.id ? { ...s, isEnabled: false } : s)),
+        );
+      }
+      return updated;
+    },
+    [disableNetworkBootstrap, loadChartCandles, refreshSignals, refreshStrategies],
+  );
+
   const refreshBootstrap = useCallback(async () => {
     if (disableNetworkBootstrap) {
       return;
     }
     try {
-      const [status, safety, settings, wl, health, providers] = await Promise.all([
+      const [status, safety, settings, wl, health, providers, strategyList] = await Promise.all([
         fetchSystemStatus(),
         fetchSafetyState(),
         fetchSettings(),
         fetchWatchlist(),
         fetchSystemHealth().catch(() => null),
         fetchMarketProviders().catch(() => null),
+        fetchStrategies().catch(() => null),
       ]);
       setSystemStatus(status);
       setSafetyState(safety);
@@ -852,6 +935,9 @@ export function AppStateProvider({
       }
       if (providers) {
         setMarketProviders(providers);
+      }
+      if (Array.isArray(strategyList)) {
+        setStrategies(strategyList);
       }
       setUiSettings(settings.settings.ui);
       setBackendError(null);
@@ -1077,8 +1163,16 @@ export function AppStateProvider({
       void refreshDiagnostics();
     } else if (activeScreen === 'signals') {
       void refreshSignals();
+    } else if (activeScreen === 'strategy') {
+      void refreshStrategies();
     }
-  }, [activeScreen, disableNetworkBootstrap, refreshDiagnostics, refreshSignals]);
+  }, [
+    activeScreen,
+    disableNetworkBootstrap,
+    refreshDiagnostics,
+    refreshSignals,
+    refreshStrategies,
+  ]);
 
   const updateUi = useCallback(
     async (patch: Partial<UiSettings>) => {
@@ -1264,6 +1358,56 @@ export function AppStateProvider({
     return systemStatus?.emergencyStop.engaged ?? false;
   }, [safetyState, systemStatus]);
 
+  const activeStrategy = useMemo<StrategySummary | null>(() => {
+    return (
+      strategies.find((s) => s.isEnabled && !s.isArchived) ??
+      strategies.find((s) => s.isDefault) ??
+      null
+    );
+  }, [strategies]);
+
+  const resolveStrategyDisplay = useCallback(
+    (strategyVersionId?: string | null): StrategyDisplayInfo => {
+      if (strategyVersionId) {
+        const matched = strategies.find(
+          (s) =>
+            s.activeVersionId === strategyVersionId || s.activeVersion?.id === strategyVersionId,
+        );
+        if (matched) {
+          return {
+            name: matched.name,
+            slug: matched.slug,
+            versionNumber: matched.activeVersion?.versionNumber ?? 1,
+            isDefault: matched.isDefault,
+          };
+        }
+        if (strategyVersionId === '01J00000000000000000000001') {
+          return {
+            name: 'SMC-ICT Baseline',
+            slug: 'smc-ict-baseline',
+            versionNumber: 1,
+            isDefault: true,
+          };
+        }
+      }
+      if (activeStrategy) {
+        return {
+          name: activeStrategy.name,
+          slug: activeStrategy.slug,
+          versionNumber: activeStrategy.activeVersion?.versionNumber ?? 1,
+          isDefault: activeStrategy.isDefault,
+        };
+      }
+      return {
+        name: 'SMC-ICT Baseline',
+        slug: 'smc-ict-baseline',
+        versionNumber: 1,
+        isDefault: true,
+      };
+    },
+    [activeStrategy, strategies],
+  );
+
   const activeFeedProvenance = useMemo<DataProvenance>(() => {
     const fromFeeds = systemStatus?.feeds[activeSymbol];
     if (fromFeeds) {
@@ -1302,6 +1446,14 @@ export function AppStateProvider({
       signalsProvenance,
       signalsLoading,
       signalsError,
+      strategies,
+      strategiesLoading,
+      strategiesError,
+      activeStrategy,
+      resolveStrategyDisplay,
+      refreshStrategies,
+      activateStrategyById,
+      deactivateStrategyById,
       selectedSignalId,
       setSelectedSignalId,
       aiExplanationsBySignalId,
@@ -1345,8 +1497,10 @@ export function AppStateProvider({
     [
       activeFeedProvenance,
       activeScreen,
+      activeStrategy,
       activeSymbol,
       activeTimeframe,
+      activateStrategyById,
       aiExplanationErrors,
       aiExplanationLoadingIds,
       aiExplanationsBySignalId,
@@ -1360,6 +1514,7 @@ export function AppStateProvider({
       candlesLoading,
       commandPaletteOpen,
       cycleDisplayTimezone,
+      deactivateStrategyById,
       disarmDialogOpen,
       dismissToast,
       emergencyStopEngaged,
@@ -1375,7 +1530,9 @@ export function AppStateProvider({
       refreshChartData,
       refreshDiagnostics,
       refreshSignals,
+      refreshStrategies,
       requestSignalExplanation,
+      resolveStrategyDisplay,
       safetyState,
       selectedSignalId,
       setActiveSymbol,
@@ -1386,6 +1543,9 @@ export function AppStateProvider({
       signalsError,
       signalsLoading,
       signalsProvenance,
+      strategies,
+      strategiesError,
+      strategiesLoading,
       submitDisarm,
       systemHealth,
       systemStatus,

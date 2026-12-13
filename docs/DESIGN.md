@@ -238,7 +238,7 @@ Rendered outside all scroll containers at `z-index: 100` on every route and view
 | **Settings** | **Phase 1 (Partial)** | Appearance (dark/light, color-blind toggle), default TZ, overlay defaults, About/Licenses (TradingView attribution); future sections badged `Planned — Phase X` |
 | **Overview** | **Phase 2 (Active)** | Live operational dashboard: System & Safety Posture summary, 6-symbol Watchlist Market Snapshot cards (`BINANCE PUBLIC` vs `MOCK DATA`), and Feed Health & Persistence Diagnostics (`candles` cache, last backfill, throttler headroom) |
 | **Signal Details** | **Phase 3/4 (Active)** | Active & recent graded setups (`A+`/`A`/`B`/`Skip`), MTF alignment strip (`1D`/`4h`/`1h`/`15m`), 6-rule auditable checklist, Trade Plan, and Phase 4 AI narrative (`GEMINI`, `OLLAMA LOCAL`, `CACHED`, or `DETERMINISTIC ONLY`) |
-| **Strategy Builder** | `Planned — Phase 5` | Roadmap placeholder card |
+| **Strategy Builder** | **Phase 5 (Active)** | Strategy library (`smc-ict-baseline v1` protected + custom strategies), closed Rule AST editor + dry-run validation, immutable version history, and owner-reviewed NL-to-AST translator |
 | **Backtesting** | `Planned — Phase 6` | Roadmap placeholder card |
 | **Paper Trading** | `Planned — Phase 6` | Roadmap placeholder card |
 | **Trade Journal** | `Planned — Phase 7` | Roadmap placeholder card |
@@ -393,7 +393,7 @@ flowchart TD
 2. **Live Chart (`Phase 1`):** Primary workspace (§7) with watchlist rail, Lightweight Charts + SMC/ICT overlays, and AI Analysis panel.
 3. **Signal Details (`Phase 3`):** Full-page expansion of §9 Analysis Panel plus active/recent graded setups list, `1D`/`4h`/`1h`/`15m` MTF alignment breakdown, auditable 6-rule checklist, and chart focus action.
 4. **Execution Controls (`Planned — Phase 8`):** Operating mode switcher (`SIGNAL`/`APPROVAL`/`TURBO`) with asymmetric friction, pending approval order queue, active positions, and Emergency Stop policy controls.
-5. **Strategy Builder (`Planned — Phase 5`):** Versioned SMC/ICT baseline parameter form, plain-language rule input + draft AST diff preview, enable/disable toggles per symbol.
+5. **Strategy Builder (`Phase 5`):** Strategy Library (`smc-ict-baseline v1` protected preset + custom strategies), immutable `strategy_versions` history, structured closed-world Rule AST & mechanical parameter editor (plus raw AST JSON + dry-run validation), single-active activation controls, and owner-reviewed NL-to-AST translator (`Apply to Draft` preview; custom strategies save disabled by default). Active strategy name & version surface in Chart Workspace, Analysis Panel, and Signal Details.
 6. **Backtesting (`Planned — Phase 6`):** Strategy version & date range selector, spread/fee/slippage model inputs, equity/drawdown charts, grade performance breakdown, and Bar-by-Bar Replay launcher.
 7. **Paper Trading (`Planned — Phase 6`):** Persistent neutral `PAPER` environment banner (never crimson), virtual equity/PnL, simulated positions/orders, reset balance, and Paper Tilt status.
 8. **Trade Journal (`Planned — Phase 7`):** Filterable trade log, chart snapshot viewer, planned-vs-actual diff, user tags/notes, and AI post-trade review panel.

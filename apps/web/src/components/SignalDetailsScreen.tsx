@@ -16,6 +16,7 @@ import {
 } from '@liqora/contracts';
 import { fetchSignalById } from '../lib/api.js';
 import { formatProvenanceLabel } from '../lib/provenance.js';
+import { formatStrategyLabel } from '../lib/strategy-ast.js';
 import { formatTimestampInTimezone } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 import {
@@ -52,6 +53,8 @@ export function SignalDetailsScreen() {
     activeFeedProvenance,
     uiSettings,
     setScreen,
+    activeStrategy,
+    resolveStrategyDisplay,
     systemStatus,
     aiExplanationsBySignalId,
     aiExplanationLoadingIds,
@@ -129,6 +132,11 @@ export function SignalDetailsScreen() {
   const headerAiLabel = formatAiProviderBadgeLabel(
     effectiveAiResult?.provider ?? inspectedSignal?.aiProvider ?? 'deterministic-only',
   );
+  const inspectedStrategyDisplay = resolveStrategyDisplay(inspectedSignal?.strategyVersionId);
+  const activeStrategyLabel = formatStrategyLabel(
+    activeStrategy?.name ?? 'SMC-ICT Baseline',
+    activeStrategy?.activeVersion?.versionNumber ?? 1,
+  );
 
   const hasAnyStale =
     signalsProvenance?.feedState === 'STALE' ||
@@ -172,6 +180,12 @@ export function SignalDetailsScreen() {
                   data-testid="signals-header-ai-badge"
                 >
                   {headerAiLabel}
+                </span>
+                <span
+                  className="rounded border border-ok/40 bg-bg-surface px-2 py-0.5 text-[11px] font-semibold text-ok-text"
+                  data-testid="signals-active-strategy-badge"
+                >
+                  Active Strategy: {activeStrategyLabel}
                 </span>
               </div>
               <p className="mt-1 text-xs text-text-secondary">
@@ -466,6 +480,16 @@ export function SignalDetailsScreen() {
                       </div>
 
                       <div className="tabular-nums flex flex-wrap items-center gap-3 text-[11px] text-text-secondary">
+                        <span
+                          data-testid="signal-detail-strategy-badge"
+                          className="rounded border border-border-strong bg-bg-elevated px-2 py-0.5 font-semibold text-text-primary"
+                        >
+                          Strategy:{' '}
+                          {formatStrategyLabel(
+                            inspectedStrategyDisplay.name,
+                            inspectedStrategyDisplay.versionNumber,
+                          )}
+                        </span>
                         <span>
                           Confirmed:{' '}
                           {formatTimestampInTimezone(
@@ -521,6 +545,46 @@ export function SignalDetailsScreen() {
                       showTimestamps
                     />
                   </div>
+
+                  {inspectedSignal.evidence.strategyAstTrace && (
+                    <div
+                      data-testid="signal-detail-ast-trace"
+                      className="rounded-[10px] border border-border-subtle bg-bg-elevated p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-semibold tracking-wider text-text-secondary uppercase">
+                          Rule AST Evaluation Trace
+                        </h3>
+                        <span className="tabular-nums text-[11px] text-text-secondary">
+                          hash {inspectedSignal.evidence.strategyAstTrace.strategyHash.slice(0, 12)}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-xs text-text-primary">
+                        Entry Gate (
+                        {inspectedSignal.evidence.strategyAstTrace.rootPassed ? 'PASS' : 'FAIL'}):{' '}
+                        {inspectedSignal.evidence.strategyAstTrace.rootReason}
+                      </p>
+                      {inspectedSignal.evidence.strategyAstTrace.confluenceResults.length > 0 && (
+                        <ul className="mt-2 space-y-1 text-xs">
+                          {inspectedSignal.evidence.strategyAstTrace.confluenceResults.map((cr) => (
+                            <li
+                              key={cr.key}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded bg-bg-base px-2.5 py-1.5"
+                            >
+                              <span className="font-medium text-text-primary">{cr.label}</span>
+                              <span
+                                className={`tabular-nums font-semibold ${
+                                  cr.passed ? 'text-ok-text' : 'text-bear-text'
+                                }`}
+                              >
+                                {cr.passed ? 'Confirmed' : 'Not met'} — {cr.reason}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
 
                   {/* Trade Plan & Invalidation */}
                   <TradePlanCard

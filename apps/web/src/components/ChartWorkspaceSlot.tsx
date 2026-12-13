@@ -18,6 +18,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import type { Timeframe } from '@liqora/contracts';
@@ -29,6 +30,7 @@ import {
   type CrosshairReadout,
 } from '../charting/index.js';
 import { formatProvenanceLabel } from '../lib/provenance.js';
+import { formatStrategyLabel } from '../lib/strategy-ast.js';
 import { formatTimestampInTimezone, getTimezoneShortLabel } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 import { AnalysisPanel } from './AnalysisPanel.js';
@@ -59,9 +61,13 @@ export function ChartWorkspaceSlot() {
     toggleZenMode,
     cycleDisplayTimezone,
     setCommandPaletteOpen,
+    setScreen,
+    resolveStrategyDisplay,
     backendError,
     refreshBootstrap,
   } = useAppState();
+
+  const chartStrategyDisplay = resolveStrategyDisplay(analysisSnapshot?.strategyVersionId);
 
   const [crosshair, setCrosshair] = useState<CrosshairReadout | null>(null);
   const [desktopWatchlistOpen, setDesktopWatchlistOpen] = useState(true);
@@ -207,6 +213,20 @@ export function ChartWorkspaceSlot() {
               <span>Syncing...</span>
             </span>
           )}
+
+          {/* Active Deterministic Strategy Pill */}
+          <button
+            type="button"
+            onClick={() => setScreen('strategy')}
+            data-testid="chart-active-strategy-badge"
+            title="Open Strategy Builder"
+            className="hidden min-h-[30px] items-center gap-1.5 rounded-sm border border-border-strong bg-bg-elevated px-2 py-0.5 text-[11px] font-semibold text-text-primary hover:bg-bg-overlay md:inline-flex"
+          >
+            <SlidersHorizontal className="h-3 w-3 text-accent-strong" aria-hidden="true" />
+            <span>
+              {formatStrategyLabel(chartStrategyDisplay.name, chartStrategyDisplay.versionNumber)}
+            </span>
+          </button>
 
           {/* Timeframe Segmented Control (`15m` | `1h` | `4h` | `1D`) */}
           <div
