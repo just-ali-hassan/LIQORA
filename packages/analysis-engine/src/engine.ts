@@ -1,4 +1,6 @@
 import type { Candle, ChartOverlay } from '@liqora/contracts';
+import { computeMtfConfluence } from './confluence.js';
+import { detectAndGradeSetups } from './grading.js';
 import { detectKillzonesAndReferenceLevels } from './killzones.js';
 import { detectLiquidityAndSweeps } from './liquidity.js';
 import {
@@ -9,11 +11,12 @@ import {
   toScaledCandles,
 } from './math.js';
 import { detectEquilibriumZone, detectFairValueGaps, detectOrderBlocks } from './pd-arrays.js';
-import { deriveHtfBias, detectStructureBreaks, detectSwings } from './structure.js';
+import { detectStructureBreaks, detectSwings } from './structure.js';
 import type {
   AnalysisStepResult,
   ConfirmedHtfStructure,
   FairValueGap,
+  GradedSetup,
   LiquidityPool,
   OrderBlock,
   SmcBaselineParams,
@@ -65,6 +68,7 @@ export function buildChartOverlays(input: {
   readonly killzoneWindows: AnalysisStepResult['killzoneWindows'];
   readonly activeKillzoneSpans: AnalysisStepResult['killzoneWindows'];
   readonly liquiditySweeps: AnalysisStepResult['liquiditySweeps'];
+  readonly setups?: readonly GradedSetup[];
   readonly params: SmcBaselineParams;
   readonly lastBarCloseUtcMs: number;
 }): ChartOverlay[] {
@@ -165,6 +169,55 @@ export function buildChartOverlays(input: {
     });
   }
 
+  // Emit POI and Entry/SL/TP overlays for the latest actionable (non-SKIP, active/pending) setup
+  const activeSetups = (input.setups ?? []).filter(
+    (s) => s.grade !== 'SKIP' && (s.status === 'PENDING_ENTRY' || s.status === 'ACTIVE'),
+  );
+  const featuredSetup = activeSetups.at(-1);
+  if (featuredSetup) {
+    if (featuredSetup.poiHighPrice !== null && featuredSetup.poiLowPrice !== null) {
+      overlays.push({
+        id: `poi_${featuredSetup.id}`,
+        kind: 'POI',
+        label: `POI (${featuredSetup.grade} ${featuredSetup.direction})`,
+        isPlaceholder: false,
+        startUtcMs: featuredSetup.anchorTimeUtc,
+        endUtcMs: endHorizon,
+        highPrice: featuredSetup.poiHighPrice,
+        lowPrice: featuredSetup.poiLowPrice,
+      });
+    }
+    overlays.push(
+      {
+        id: `entry_${featuredSetup.id}`,
+        kind: 'ENTRY_SL_TP',
+        label: `Entry ${featuredSetup.direction} (${featuredSetup.grade})`,
+        isPlaceholder: false,
+        startUtcMs: featuredSetup.confirmedAtUtc,
+        endUtcMs: endHorizon,
+        price: featuredSetup.entryPrice,
+      },
+      {
+        id: `sl_${featuredSetup.id}`,
+        kind: 'ENTRY_SL_TP',
+        label: 'SL',
+        isPlaceholder: false,
+        startUtcMs: featuredSetup.confirmedAtUtc,
+        endUtcMs: endHorizon,
+        price: featuredSetup.slPrice,
+      },
+      {
+        id: `tp1_${featuredSetup.id}`,
+        kind: 'ENTRY_SL_TP',
+        label: `TP1 (${featuredSetup.rrRatio.toFixed(1)}R)`,
+        isPlaceholder: false,
+        startUtcMs: featuredSetup.confirmedAtUtc,
+        endUtcMs: endHorizon,
+        price: featuredSetup.tp1Price,
+      },
+    );
+  }
+
   return overlays;
 }
 
@@ -187,7 +240,11 @@ export function onCandleClosed(
     .slice()
     .sort((a, b) => a.openTimeUtcMs - b.openTimeUtcMs || a.closeTimeUtcMs - b.closeTimeUtcMs);
 
-  const { confirmedHtf, htfBias } = deriveHtfBias(htfStructures, nowBarCloseUtcMs);
+  const {
+    confirmedHtf,
+    htfBias,
+    mtfConfluence: emptyMtfConfluence,
+  } = computeMtfConfluence(htfStructures, 'NEUTRAL', nowBarCloseUtcMs);
 
   const inputHash = computeAnalysisInputHash({
     strategyVersion: {
@@ -205,6 +262,7 @@ export function onCandleClosed(
   if (causalCandles.length === 0) {
     return {
       evaluationNowUtc: nowBarCloseUtcMs,
+      explanationMode: 'DETERMINISTIC_ONLY',
       overlays: [],
       setups: [],
       grades: [],
@@ -213,6 +271,7 @@ export function onCandleClosed(
       atrLatest: null,
       ltfBias: 'NEUTRAL',
       htfBias,
+      mtfConfluence: emptyMtfConfluence,
       swings: [],
       structureBreaks: [],
       orderBlocks: [],
@@ -232,7 +291,9 @@ export function onCandleClosed(
   const atrLatest = formatScaledBigInt(atrSeries.at(-1) ?? 0n, lastBar.displayScale);
 
   const internalSwings = detectSwings(bars, params);
+  const swings = internalSwings.map(stripInternalSwing);
   const { breaks: structureBreaks, ltfBias } = detectStructureBreaks(bars, internalSwings, params);
+  const { mtfConfluence } = computeMtfConfluence(confirmedHtf, ltfBias, nowBarCloseUtcMs);
   const fairValueGaps = detectFairValueGaps(bars, atrSeries, params);
   const orderBlocks = detectOrderBlocks(bars, atrSeries, params);
   const equilibriumZone = detectEquilibriumZone(bars, internalSwings);
@@ -245,6 +306,21 @@ export function onCandleClosed(
   const { killzoneBars, killzoneWindows, activeKillzoneSpans, referenceLevels } =
     detectKillzonesAndReferenceLevels(bars);
 
+  const { setups, grades } = detectAndGradeSetups({
+    bars,
+    atrSeries,
+    swings,
+    structureBreaks,
+    orderBlocks,
+    fairValueGaps,
+    liquidityPools,
+    liquiditySweeps,
+    killzoneBars,
+    referenceLevels,
+    htfStructures: confirmedHtf,
+    params,
+  });
+
   const overlays = buildChartOverlays({
     orderBlocks,
     fairValueGaps,
@@ -253,21 +329,24 @@ export function onCandleClosed(
     killzoneWindows,
     activeKillzoneSpans,
     liquiditySweeps,
+    setups,
     params,
     lastBarCloseUtcMs: lastBar.closeTimeUtcMs,
   });
 
   return {
     evaluationNowUtc: nowBarCloseUtcMs,
+    explanationMode: 'DETERMINISTIC_ONLY',
     overlays,
-    setups: [],
-    grades: [],
+    setups,
+    grades,
     inputHash,
     params,
     atrLatest,
     ltfBias,
     htfBias,
-    swings: internalSwings.map(stripInternalSwing),
+    mtfConfluence,
+    swings,
     structureBreaks,
     orderBlocks,
     fairValueGaps,
@@ -297,6 +376,8 @@ export function projectAnalysisAsOf(
   readonly killzoneBars: AnalysisStepResult['killzoneBars'];
   readonly killzoneWindows: AnalysisStepResult['killzoneWindows'];
   readonly referenceLevels: AnalysisStepResult['referenceLevels'];
+  readonly setups: AnalysisStepResult['setups'];
+  readonly grades: AnalysisStepResult['grades'];
   readonly ltfBias: TrendBias;
 } {
   const swings = result.swings.filter((s) => s.confirmedAtUtc <= asOfUtcMs);
@@ -350,6 +431,45 @@ export function projectAnalysisAsOf(
   const killzoneWindows = result.killzoneWindows.filter((kw) => kw.confirmedAtUtc <= asOfUtcMs);
   const referenceLevels = result.referenceLevels.filter((rl) => rl.confirmedAtUtc <= asOfUtcMs);
 
+  const setups: GradedSetup[] = result.setups
+    .filter((s) => s.confirmedAtUtc <= asOfUtcMs)
+    .map((s) => {
+      const activatedAtUtc =
+        s.activatedAtUtc !== null && s.activatedAtUtc <= asOfUtcMs ? s.activatedAtUtc : null;
+      const completedAtUtc =
+        s.completedAtUtc !== null && s.completedAtUtc <= asOfUtcMs ? s.completedAtUtc : null;
+      const invalidatedAtUtc =
+        s.invalidatedAtUtc !== null && s.invalidatedAtUtc <= asOfUtcMs ? s.invalidatedAtUtc : null;
+      const expiredAtUtc =
+        s.expiredAtUtc !== null && s.expiredAtUtc <= asOfUtcMs ? s.expiredAtUtc : null;
+
+      let status: GradedSetup['status'] = 'PENDING_ENTRY';
+      let outcome: GradedSetup['outcome'] = null;
+      if (invalidatedAtUtc !== null) {
+        status = 'INVALIDATED';
+        outcome = 'INVALIDATED';
+      } else if (expiredAtUtc !== null) {
+        status = 'EXPIRED';
+        outcome = 'EXPIRED';
+      } else if (completedAtUtc !== null) {
+        status = 'COMPLETED';
+        outcome = s.outcome;
+      } else if (activatedAtUtc !== null) {
+        status = 'ACTIVE';
+      }
+
+      return {
+        ...s,
+        status,
+        outcome,
+        activatedAtUtc,
+        completedAtUtc,
+        invalidatedAtUtc,
+        expiredAtUtc,
+      };
+    });
+  const grades = setups.map((s) => s.grade);
+
   return {
     swings,
     structureBreaks,
@@ -360,6 +480,8 @@ export function projectAnalysisAsOf(
     killzoneBars,
     killzoneWindows,
     referenceLevels,
+    setups,
+    grades,
     ltfBias,
   };
 }

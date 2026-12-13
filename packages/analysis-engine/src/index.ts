@@ -8,6 +8,7 @@ export {
   type EquilibriumZone,
   type FairValueGap,
   type FvgMitigationMode,
+  type GradedSetup,
   type HtfBiasSummary,
   type KillzoneBarMatch,
   type KillzoneId,
@@ -27,6 +28,8 @@ export {
   type TrendBias,
 } from './types.js';
 export { buildChartOverlays, onCandleClosed, projectAnalysisAsOf } from './engine.js';
+export { buildMtfHtfStructures, computeMtfConfluence } from './confluence.js';
+export { detectAndGradeSetups } from './grading.js';
 export { classifyNyTimestamp, detectKillzonesAndReferenceLevels } from './killzones.js';
 export {
   INTERNAL_PRICE_SCALE,

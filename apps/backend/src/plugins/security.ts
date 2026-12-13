@@ -18,6 +18,9 @@ const NO_STORE_PREFIXES = [
   '/api/v1/watchlist',
   '/api/v1/market',
   '/api/v1/audit',
+  '/api/v1/signals',
+  '/api/v1/strategies',
+  '/api/v1/analysis',
 ] as const;
 
 export function buildErrorEnvelope(

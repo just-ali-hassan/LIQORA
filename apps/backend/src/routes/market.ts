@@ -18,6 +18,7 @@ import {
   type StarterWatchlistSymbol,
 } from '@liqora/market-data';
 import type { StorageRuntime } from '@liqora/storage';
+import type { AnalysisService } from '../services/analysis-service.js';
 import type { CandleRingBuffer } from '../services/ring-buffer.js';
 import type { WsHub } from '../ws/hub.js';
 import { sendDomainError, sendSuccess } from './helpers.js';
@@ -28,6 +29,7 @@ export interface MarketRouteDeps {
   marketAdapter: HybridMarketDataRouter;
   ringBuffer: CandleRingBuffer;
   wsHub: WsHub;
+  analysisService: AnalysisService;
   getWatchlistSymbols: () => readonly string[];
   setWatchlistSymbols: (symbols: readonly string[]) => void;
 }
@@ -260,6 +262,12 @@ export function registerMarketRoutes(app: FastifyInstance, deps: MarketRouteDeps
 
       const cursor = deps.wsHub.getTopicCursor(`market:${symbol}:${tf}`);
       const provenance = deps.marketAdapter.getProvenance(symbol);
+      const analysisSnap = await deps.analysisService.evaluateKnownWindow(
+        symbol,
+        tf,
+        candles,
+        provenance,
+      );
 
       const snapshot = MarketSnapshotSchema.parse({
         snapshotVersion: cursor.snapshotVersion,
@@ -268,8 +276,8 @@ export function registerMarketRoutes(app: FastifyInstance, deps: MarketRouteDeps
         tf,
         provenance,
         candles,
-        overlays: [],
-        activeSignal: null,
+        overlays: analysisSnap.overlays,
+        activeSignal: analysisSnap.activeSignal,
       });
 
       return sendSuccess(request, reply, deps.clock, snapshot);

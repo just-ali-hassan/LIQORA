@@ -21,12 +21,14 @@ import { bootStorage, resolveDataDir, type StorageRuntime } from '@liqora/storag
 import { loadBackendConfig, type BackendConfig } from './config.js';
 import { createBackendLogger } from './logger.js';
 import { buildErrorEnvelope, registerSecurityHooks } from './plugins/security.js';
+import { registerAnalysisRoutes } from './routes/analysis.js';
 import { registerAuditRoutes } from './routes/audit.js';
 import { registerLiveStubRoutes } from './routes/live-stub.js';
 import { registerMarketRoutes } from './routes/market.js';
 import { registerSafetyRoutes } from './routes/safety.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerSystemRoutes } from './routes/system.js';
+import { AnalysisService } from './services/analysis-service.js';
 import { LiqoraEventBus } from './services/event-bus.js';
 import { CandleRingBuffer } from './services/ring-buffer.js';
 import { WsHub } from './ws/hub.js';
@@ -54,6 +56,7 @@ export interface BackendAppHandle {
   readonly ringBuffer: CandleRingBuffer;
   readonly eventBus: LiqoraEventBus;
   readonly wsHub: WsHub;
+  readonly analysisService: AnalysisService;
   emitMockTick(): Promise<void>;
   close(): Promise<void>;
 }
@@ -131,9 +134,17 @@ export async function createBackendApp(
     binanceEnabled: config.binancePublicEnabled,
   });
 
-  const ringBuffer = new CandleRingBuffer({ maxCandles: 1000, maxKeys: 12 });
+  const ringBuffer = new CandleRingBuffer({ maxCandles: 1000, maxKeys: 24 });
   const eventBus = new LiqoraEventBus(clock);
   const wsHub = new WsHub({ clock });
+  const analysisService = new AnalysisService({
+    clock,
+    storage,
+    marketAdapter,
+    ringBuffer,
+    eventBus,
+    wsHub,
+  });
 
   let watchlistSymbols: readonly string[] = [...STARTER_WATCHLIST_SYMBOLS];
 
@@ -238,6 +249,14 @@ export async function createBackendApp(
           provenance,
           candle,
         });
+        if (candle.isClosed) {
+          void analysisService.onClosedCandle(symbol, tf, candle, provenance).catch((err) => {
+            logger.warn(
+              { symbol, tf, error: err instanceof Error ? err.message : String(err) },
+              'Deterministic analysis evaluation failed on closed candle',
+            );
+          });
+        }
       });
       streamUnsubscribes.push(unsub);
     }
@@ -270,10 +289,19 @@ export async function createBackendApp(
     marketAdapter,
     ringBuffer,
     wsHub,
+    analysisService,
     getWatchlistSymbols: () => watchlistSymbols,
     setWatchlistSymbols: (symbols) => {
       watchlistSymbols = symbols;
     },
+  });
+
+  registerAnalysisRoutes(app, {
+    clock,
+    storage,
+    marketAdapter,
+    analysisService,
+    getWatchlistSymbols: () => watchlistSymbols,
   });
 
   registerSafetyRoutes(app, {
@@ -346,6 +374,7 @@ export async function createBackendApp(
     ringBuffer,
     eventBus,
     wsHub,
+    analysisService,
     emitMockTick,
     close,
   };

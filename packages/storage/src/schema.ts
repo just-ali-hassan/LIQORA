@@ -8,12 +8,14 @@ import {
   real,
   sqliteTable,
   text,
+  uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
 /**
- * Phase 1 & Phase 2 SQLite Schema (`DATABASE.md §6.1, §6.7, §11`):
+ * Phase 1, 2 & 3 SQLite Schema (`DATABASE.md §6.1, §6.2, §6.7, §11`):
  *   - instruments
  *   - candles (Phase 2 — verified finalized bars only)
+ *   - strategies, strategy_versions (trigger-locked immutable), signals, analysis_snapshots (Phase 3)
  *   - settings
  *   - risk_state
  *   - audit_events (trigger-locked append-only + hash-chained)
@@ -132,5 +134,135 @@ export const auditEvents = sqliteTable(
   (table) => [
     index('idx_audit_type_time').on(table.eventType, table.occurredUtcMs),
     index('idx_audit_correlation').on(table.correlationId),
+  ],
+);
+
+export const strategies = sqliteTable(
+  'strategies',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    name: text('name').notNull().unique(),
+    description: text('description').notNull().default(''),
+    isDefault: integer('is_default').notNull().default(0),
+    isEnabled: integer('is_enabled').notNull().default(1),
+    activeVersionId: text('active_version_id'),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    check('chk_strategies_is_default', sql`${table.isDefault} IN (0, 1)`),
+    check('chk_strategies_is_enabled', sql`${table.isEnabled} IN (0, 1)`),
+  ],
+);
+
+export const strategyVersions = sqliteTable(
+  'strategy_versions',
+  {
+    id: text('id').primaryKey(),
+    strategyId: text('strategy_id')
+      .notNull()
+      .references(() => strategies.id),
+    versionNumber: integer('version_number').notNull(),
+    paramsJson: text('params_json').notNull(),
+    ruleAstJson: text('rule_ast_json').notNull(),
+    paramsHash: text('params_hash').notNull(),
+    engineSchemaVersion: integer('engine_schema_version').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_strategy_versions_unique').on(table.strategyId, table.versionNumber),
+    check('chk_strategy_versions_number', sql`${table.versionNumber} >= 1`),
+  ],
+);
+
+export const signals = sqliteTable(
+  'signals',
+  {
+    id: text('id').primaryKey(),
+    provider: text('provider').notNull(),
+    isMock: integer('is_mock').notNull().default(0),
+    symbol: text('symbol').notNull(),
+    tf: text('tf').notNull(),
+    candleOpenUtcMs: integer('candle_open_utc_ms').notNull(),
+    strategyVersionId: text('strategy_version_id')
+      .notNull()
+      .references(() => strategyVersions.id),
+    poiId: text('poi_id').notNull(),
+    direction: text('direction').notNull(),
+    grade: text('grade').notNull(),
+    evidenceJson: text('evidence_json').notNull(),
+    invalidationPrice: text('invalidation_price').notNull(),
+    entryPrice: text('entry_price').notNull(),
+    slPrice: text('sl_price').notNull(),
+    tp1Price: text('tp1_price').notNull(),
+    tp2Price: text('tp2_price'),
+    rrRatio: real('rr_ratio').notNull(),
+    inputHash: text('input_hash').notNull(),
+    aiRationaleJson: text('ai_rationale_json'),
+    aiProvider: text('ai_provider'),
+    aiGeneratedUtcMs: integer('ai_generated_utc_ms'),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_signals_symbol_tf').on(table.symbol, table.tf, table.createdUtcMs),
+    index('idx_signals_grade').on(table.grade, table.createdUtcMs),
+    index('idx_signals_input_hash').on(table.inputHash),
+    uniqueIndex('idx_signals_dedup').on(
+      table.provider,
+      table.symbol,
+      table.tf,
+      table.strategyVersionId,
+      table.poiId,
+      table.direction,
+    ),
+    check('chk_signals_is_mock', sql`${table.isMock} IN (0, 1)`),
+    check('chk_signals_tf', sql`${table.tf} IN ('15m','1h','4h','1D')`),
+    check('chk_signals_direction', sql`${table.direction} IN ('LONG','SHORT','NO_SETUP')`),
+    check('chk_signals_grade', sql`${table.grade} IN ('A+','A','B','SKIP')`),
+  ],
+);
+
+export const analysisSnapshots = sqliteTable(
+  'analysis_snapshots',
+  {
+    id: text('id').primaryKey(),
+    provider: text('provider').notNull(),
+    isMock: integer('is_mock').notNull().default(0),
+    feedState: text('feed_state').notNull(),
+    symbol: text('symbol').notNull(),
+    tf: text('tf').notNull(),
+    strategyVersionId: text('strategy_version_id')
+      .notNull()
+      .references(() => strategyVersions.id),
+    evaluationNowUtcMs: integer('evaluation_now_utc_ms').notNull(),
+    inputHash: text('input_hash').notNull(),
+    ltfBias: text('ltf_bias').notNull(),
+    htfOverallBias: text('htf_overall_bias').notNull(),
+    snapshotJson: text('snapshot_json').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_analysis_snapshots_lookup').on(
+      table.provider,
+      table.symbol,
+      table.tf,
+      table.evaluationNowUtcMs,
+    ),
+    index('idx_analysis_snapshots_hash').on(table.inputHash),
+    check('chk_analysis_snapshots_is_mock', sql`${table.isMock} IN (0, 1)`),
+    check(
+      'chk_analysis_snapshots_feed_state',
+      sql`${table.feedState} IN ('HEALTHY','MARKET_CLOSED','STALE')`,
+    ),
+    check('chk_analysis_snapshots_tf', sql`${table.tf} IN ('15m','1h','4h','1D')`),
+    check(
+      'chk_analysis_snapshots_ltf_bias',
+      sql`${table.ltfBias} IN ('BULLISH','BEARISH','NEUTRAL')`,
+    ),
+    check(
+      'chk_analysis_snapshots_htf_bias',
+      sql`${table.htfOverallBias} IN ('BULLISH','BEARISH','NEUTRAL')`,
+    ),
   ],
 );

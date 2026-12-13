@@ -1,4 +1,14 @@
-import type { Candle, ChartOverlay, DecimalString } from '@liqora/contracts';
+import type {
+  Candle,
+  ChartOverlay,
+  ChecklistItem,
+  DecimalString,
+  MtfConfluence,
+  SetupDirection,
+  SetupGrade,
+  SetupLifecycleStatus,
+  SetupOutcome,
+} from '@liqora/contracts';
 
 export type TrendBias = 'BULLISH' | 'BEARISH' | 'NEUTRAL';
 export type BreakMode = 'body_close' | 'wick';
@@ -62,6 +72,9 @@ export interface ConfirmedHtfStructure {
   readonly direction: 'BULLISH' | 'BEARISH';
   readonly anchorTimeUtc: number;
   readonly confirmedAtUtc: number;
+  readonly price?: DecimalString;
+  readonly highPrice?: DecimalString;
+  readonly lowPrice?: DecimalString;
 }
 
 export interface SwingPoint {
@@ -206,16 +219,50 @@ export interface HtfBiasSummary {
   readonly confirmedCount: number;
 }
 
+export interface GradedSetup {
+  readonly id: string;
+  readonly poiId: string;
+  readonly poiKind: 'OB' | 'FVG' | 'NONE';
+  readonly poiHighPrice: DecimalString | null;
+  readonly poiLowPrice: DecimalString | null;
+  readonly direction: SetupDirection;
+  readonly grade: SetupGrade;
+  readonly checklist: readonly ChecklistItem[];
+  readonly passedRulesCount: number;
+  readonly mandatoryPassed: boolean;
+  readonly entryPrice: DecimalString;
+  readonly slPrice: DecimalString;
+  readonly tp1Price: DecimalString;
+  readonly tp2Price: DecimalString | null;
+  readonly invalidationPrice: DecimalString;
+  readonly invalidationRule: string;
+  readonly rrRatio: number;
+  readonly mtfConfluence: MtfConfluence;
+  readonly explanationMode: 'DETERMINISTIC_ONLY';
+  readonly status: SetupLifecycleStatus;
+  readonly outcome: SetupOutcome;
+  readonly candleOpenUtcMs: number;
+  readonly anchorTimeUtc: number;
+  readonly confirmedAtUtc: number;
+  readonly activatedAtUtc: number | null;
+  readonly completedAtUtc: number | null;
+  readonly invalidatedAtUtc: number | null;
+  readonly expiredAtUtc: number | null;
+  readonly activeKillzones: readonly KillzoneId[];
+}
+
 export interface AnalysisStepResult {
   readonly evaluationNowUtc: number;
+  readonly explanationMode: 'DETERMINISTIC_ONLY';
   readonly overlays: readonly ChartOverlay[];
-  readonly setups: readonly unknown[];
-  readonly grades: readonly ('A+' | 'A' | 'B' | 'SKIP')[];
+  readonly setups: readonly GradedSetup[];
+  readonly grades: readonly SetupGrade[];
   readonly inputHash: string;
   readonly params: SmcBaselineParams;
   readonly atrLatest: DecimalString | null;
   readonly ltfBias: TrendBias;
   readonly htfBias: HtfBiasSummary;
+  readonly mtfConfluence: MtfConfluence;
   readonly swings: readonly SwingPoint[];
   readonly structureBreaks: readonly StructureBreak[];
   readonly orderBlocks: readonly OrderBlock[];

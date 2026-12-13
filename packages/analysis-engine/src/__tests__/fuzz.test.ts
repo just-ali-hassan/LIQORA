@@ -102,6 +102,8 @@ describe('@liqora/analysis-engine fast-check property fuzzing', () => {
             expect(kz.confirmedAtUtc).toBeLessThanOrEqual(fullClose);
           for (const rl of run1.referenceLevels)
             expect(rl.confirmedAtUtc).toBeLessThanOrEqual(fullClose);
+          for (const setup of run1.setups)
+            expect(setup.confirmedAtUtc).toBeLessThanOrEqual(fullClose);
 
           // Prefix invariance: [0..k] === projected [0..N] as of kClose
           const prefixRun = onCandleClosed(candles.slice(0, k + 1), [], STRATEGY_FUZZ, kClose);
@@ -115,6 +117,8 @@ describe('@liqora/analysis-engine fast-check property fuzzing', () => {
           expect(prefixRun.liquiditySweeps).toEqual(projected.liquiditySweeps);
           expect(prefixRun.killzoneWindows).toEqual(projected.killzoneWindows);
           expect(prefixRun.referenceLevels).toEqual(projected.referenceLevels);
+          expect(prefixRun.setups).toEqual(projected.setups);
+          expect(prefixRun.grades).toEqual(projected.grades);
           expect(prefixRun.ltfBias).toBe(projected.ltfBias);
         },
       ),

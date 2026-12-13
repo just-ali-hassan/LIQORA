@@ -87,6 +87,9 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
   - `/api/v1/auth/*`
   - `/api/v1/settings/*`
   - `/api/v1/snapshots/*`
+  - `/api/v1/analysis/*`
+  - `/api/v1/signals/*`
+  - `/api/v1/strategies/*`
   *(Ensures the PWA Service Worker never serves stale safety, risk, or order state.)*
 - **`GET /api/v1/attachments/:id`:** Returns `Cache-Control: private, max-age=3600`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`.
 
@@ -173,8 +176,9 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
-| `GET /api/v1/signals` | P3 | `no-store` | Cursor-paginated setups filterable by `symbol`, `tf`, `grade`, `strategyVersionId`. Includes provenance block. |
-| `GET /api/v1/signals/:id` | P3 | `no-store` | Returns deterministic checklist, `grade`, invalidation level, trade plan, `inputHash`, and nullable `aiRationale`. |
+| `GET /api/v1/analysis/latest` | P3 | `no-store` | Query: `symbol`, `tf`. Returns latest deterministic overlays, MTF confluence, `inputHash`, `explanationMode: "DETERMINISTIC_ONLY"`, active signal, and provenance block. |
+| `GET /api/v1/signals` | P3 | `no-store` | Cursor-paginated setups filterable by `symbol`, `tf`, `grade`, `strategyVersionId`, `includeSkip`. Includes provenance block. |
+| `GET /api/v1/signals/:id` | P3 | `no-store` | Returns deterministic checklist, `grade`, invalidation level, trade plan, `inputHash`, `explanationMode`, and nullable `aiRationale`. |
 | `POST /api/v1/signals/:id/explain` | P4 | `no-store` | Rate-limited (`10 / min`). Runs Gemini → Ollama fallback; attaches explanation without altering deterministic fields. |
 
 ### 5.4 Strategies & Custom Strategy Builder

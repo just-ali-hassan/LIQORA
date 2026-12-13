@@ -243,11 +243,17 @@ describe('apps/backend Phase 1B core, security, safety & REST routes', () => {
       expect(snapshotRes.headers['cache-control']).toBe('no-store');
       const snapshotBody = snapshotRes.json() as {
         ok: boolean;
-        data: { snapshotVersion: number; seq: number; candles: unknown[]; overlays: unknown[] };
+        data: {
+          snapshotVersion: number;
+          seq: number;
+          candles: unknown[];
+          overlays: Array<{ isPlaceholder: boolean }>;
+        };
       };
       expect(snapshotBody.data.snapshotVersion).toBeGreaterThanOrEqual(1);
       expect(snapshotBody.data.candles.length).toBeGreaterThan(0);
-      expect(snapshotBody.data.overlays).toEqual([]);
+      expect(Array.isArray(snapshotBody.data.overlays)).toBe(true);
+      expect(snapshotBody.data.overlays.every((o) => o.isPlaceholder === false)).toBe(true);
     } finally {
       await handle.close();
     }

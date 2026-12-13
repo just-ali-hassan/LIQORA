@@ -29,4 +29,13 @@ export {
   type CandleCacheSummary,
   type QueryCandlesInput,
 } from './repos/candles-repo.js';
+export {
+  AnalysisRepo,
+  BASELINE_STRATEGY_ID,
+  BASELINE_STRATEGY_VERSION_ID,
+  type ListSignalsOptions,
+  type ListSignalsResult,
+  type SaveAnalysisSnapshotInput,
+  type UpsertSignalInput,
+} from './repos/analysis-repo.js';
 export * as storageSchema from './schema.js';

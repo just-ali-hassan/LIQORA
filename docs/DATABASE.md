@@ -201,11 +201,13 @@ Stores deterministic setup detections and grading separately from nullable AI ex
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
-| `provider` | `TEXT` | `NOT NULL` | Source provider (`binance-public`, `mock`, etc.) |
+| `provider` | `TEXT` | `NOT NULL` | Source provider (`binance-public`, `mock-seeded`, etc.) |
+| `is_mock` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_mock IN (0,1))` | Explicit mock provenance flag (`1` when mock) |
 | `symbol` | `TEXT` | `NOT NULL` | Symbol |
 | `tf` | `TEXT` | `NOT NULL, CHECK(tf IN ('15m','1h','4h','1D'))` | Entry timeframe |
 | `candle_open_utc_ms` | `INTEGER` | `NOT NULL` | Closed trigger bar timestamp |
 | `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Exact rule snapshot |
+| `poi_id` | `TEXT` | `NOT NULL` | Anchored POI identifier (dedup key component) |
 | `direction` | `TEXT` | `NOT NULL, CHECK(direction IN ('LONG','SHORT','NO_SETUP'))` | Directional bias/trigger |
 | `grade` | `TEXT` | `NOT NULL, CHECK(grade IN ('A+','A','B','SKIP'))` | Deterministic Setup Grade |
 | `evidence_json` | `TEXT` | `NOT NULL` | Deterministic rule checklist, MTF bias, OB/FVG/sweep coordinates |
@@ -225,6 +227,30 @@ Stores deterministic setup detections and grading separately from nullable AI ex
   - `idx_signals_symbol_tf ON signals(symbol, tf, created_utc_ms DESC)`
   - `idx_signals_grade ON signals(grade, created_utc_ms DESC)`
   - `idx_signals_input_hash ON signals(input_hash)`
+  - `UNIQUE idx_signals_dedup ON signals(provider, symbol, tf, strategy_version_id, poi_id, direction)`
+
+#### `analysis_snapshots`
+Persists deterministic analysis step snapshots (overlays, MTF confluence, reference levels, and `input_hash`) alongside source provenance.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `provider` | `TEXT` | `NOT NULL` | Source provider (`binance-public`, `mock-seeded`, etc.) |
+| `is_mock` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_mock IN (0,1))` | Explicit mock provenance flag |
+| `feed_state` | `TEXT` | `NOT NULL CHECK(feed_state IN ('HEALTHY','MARKET_CLOSED','STALE'))` | Feed state when evaluated |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `tf` | `TEXT` | `NOT NULL CHECK(tf IN ('15m','1h','4h','1D'))` | Evaluated timeframe |
+| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Strategy version snapshot |
+| `evaluation_now_utc_ms` | `INTEGER` | `NOT NULL` | Causal closed-bar cutoff UTC ms |
+| `input_hash` | `TEXT` | `NOT NULL` | `SHA-256` over input window + HTF structures + params |
+| `ltf_bias` | `TEXT` | `NOT NULL CHECK(ltf_bias IN ('BULLISH','BEARISH','NEUTRAL'))` | LTF structural bias |
+| `htf_overall_bias` | `TEXT` | `NOT NULL CHECK(htf_overall_bias IN ('BULLISH','BEARISH','NEUTRAL'))` | HTF overall bias |
+| `snapshot_json` | `TEXT` | `NOT NULL` | Zod-validated `AnalysisSnapshotPayload` JSON |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Snapshot persistence timestamp |
+
+- **Indexes:**
+  - `idx_analysis_snapshots_lookup ON analysis_snapshots(provider, symbol, tf, evaluation_now_utc_ms DESC)`
+  - `idx_analysis_snapshots_hash ON analysis_snapshots(input_hash)`
 
 ---
 
@@ -621,7 +647,7 @@ If an external actor alters or deletes a historical row, boot verification detec
 | Repository Module | Accessible Tables | Allowed Consumers |
 | :--- | :--- | :--- |
 | `MarketDataRepo` (`InstrumentsRepo`, `CandlesRepo`) | `instruments`, `candles` | Market-data sync & Backtester |
-| `AnalysisRepo` | `strategies`, `strategy_versions`, `signals` | Strategy Builder, Analysis Orchestrator |
+| `AnalysisRepo` | `strategies`, `strategy_versions`, `signals`, `analysis_snapshots` | Strategy Builder, Analysis Orchestrator |
 | `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read) | Backtesting Engine |
 | `PaperTradingRepo` | `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills`, `risk_state (scope='PAPER')` | `PaperExecutionAdapter`, Replay |
 | `LiveTradingRepo` | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills`, `risk_state (scope='LIVE')` | `LiveExecutionAdapter` & Approval Orchestrator **only** |
@@ -681,7 +707,7 @@ Combined with `dependency-cruiser` boundaries (`ARCHITECTURE.md §4`), Paper Tra
 | :--- | :--- |
 | **Phase 1** | `instruments` (seed metadata), `settings`, `risk_state`, `audit_events` (+ triggers), `schema_migrations` |
 | **Phase 2** | `candles` populated by verified Binance Public adapter |
-| **Phase 3** | `strategies` (seed SMC/ICT baseline), `strategy_versions` (+ triggers), `signals` |
+| **Phase 3** | `strategies` (seed SMC/ICT baseline), `strategy_versions` (+ triggers), `signals`, `analysis_snapshots` |
 | **Phase 5** | Custom user `strategies` & `strategy_versions` rows via Strategy Builder |
 | **Phase 6** | `backtest_runs`, `backtest_trades`, `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills` |
 | **Phase 7** | `journal_entries`, `attachments` (plus disk `attachments/YYYY/MM/`) |

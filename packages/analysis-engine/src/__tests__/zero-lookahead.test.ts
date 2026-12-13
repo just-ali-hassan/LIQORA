@@ -56,6 +56,8 @@ describe('@liqora/analysis-engine strict zero-lookahead & prefix invariance', ()
           expect(kz.confirmedAtUtc).toBeLessThanOrEqual(kClose);
         for (const rl of prefixResult.referenceLevels)
           expect(rl.confirmedAtUtc).toBeLessThanOrEqual(kClose);
+        for (const setup of prefixResult.setups)
+          expect(setup.confirmedAtUtc).toBeLessThanOrEqual(kClose);
 
         // Strict prefix invariance
         expect(prefixResult.swings).toEqual(projectedFull.swings);
@@ -67,6 +69,8 @@ describe('@liqora/analysis-engine strict zero-lookahead & prefix invariance', ()
         expect(prefixResult.killzoneBars).toEqual(projectedFull.killzoneBars);
         expect(prefixResult.killzoneWindows).toEqual(projectedFull.killzoneWindows);
         expect(prefixResult.referenceLevels).toEqual(projectedFull.referenceLevels);
+        expect(prefixResult.setups).toEqual(projectedFull.setups);
+        expect(prefixResult.grades).toEqual(projectedFull.grades);
         expect(prefixResult.ltfBias).toBe(projectedFull.ltfBias);
         if (prefixResult.equilibriumZone !== null) {
           expect(prefixResult.equilibriumZone.confirmedAtUtc).toBeLessThanOrEqual(kClose);

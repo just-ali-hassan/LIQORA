@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SignalRecordSchema } from './analysis.js';
 import { AssetClassSchema, DecimalStringSchema, TimeframeSchema, UtcMsSchema } from './common.js';
 import { DataProvenanceSchema, FeedStateSchema, ProvenanceKindSchema } from './provenance.js';
 
@@ -109,7 +110,7 @@ export const MarketSnapshotSchema = z.object({
   provenance: DataProvenanceSchema,
   candles: z.array(CandleSchema),
   overlays: z.array(ChartOverlaySchema),
-  activeSignal: z.unknown().nullable(),
+  activeSignal: SignalRecordSchema.nullable(),
 });
 export type MarketSnapshot = z.infer<typeof MarketSnapshotSchema>;
 
