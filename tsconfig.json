@@ -5,6 +5,7 @@
     { "path": "packages/market-data" },
     { "path": "packages/storage" },
     { "path": "packages/analysis-engine" },
+    { "path": "packages/ai-layer" },
     { "path": "packages/risk-engine" },
     { "path": "packages/execution" },
     { "path": "apps/backend" },

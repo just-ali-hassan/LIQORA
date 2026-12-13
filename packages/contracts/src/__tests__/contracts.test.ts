@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AI_EXPLAIN_PROMPT_VERSION,
+  AiExplanationResultSchema,
+  AiServiceStatusSchema,
+  AiStructuredExplanationSchema,
   AnalysisSnapshotPayloadSchema,
   DEFAULT_SETTINGS,
   DisarmEmergencyStopRequestSchema,
   ERROR_HTTP_STATUS,
   ErrorCodeSchema,
+  ExplainSignalInputSchema,
+  ExplainSignalRequestSchema,
   FEATURE_FLAGS,
   InstrumentSchema,
+  MANDATORY_AI_CAVEAT,
   MarketCandlesResponseSchema,
   RiskStateSchema,
   SignalRecordSchema,
@@ -340,6 +347,186 @@ describe('@liqora/contracts', () => {
         },
         createdUtcMs: 1765480000000,
         updatedUtcMs: 1765480000000,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('validates Phase 4 AI explanation request, structured output, and status schemas', () => {
+    const hash64 = 'b'.repeat(64);
+    const provenance = {
+      source: 'mock-seeded',
+      isMock: true,
+      feedState: 'HEALTHY' as const,
+      asOfUtcMs: 1765480000000,
+    };
+
+    const explainInput = ExplainSignalInputSchema.parse({
+      signalId: '01J00000000000000000000010',
+      symbol: 'BTCUSDT',
+      tf: '15m',
+      provenance,
+      strategyName: 'SMC/ICT Baseline v1',
+      strategyVersionId: '01J00000000000000000000001',
+      direction: 'LONG',
+      grade: 'A+',
+      entryPrice: '94200.00',
+      slPrice: '93950.00',
+      tp1Price: '94825.00',
+      tp2Price: '95075.00',
+      invalidationPrice: '94000.00',
+      rrRatio: 2.5,
+      inputHash: hash64,
+      candleOpenUtcMs: 1765479000000,
+      evidence: {
+        poiId: 'ob_bull_1765478100000',
+        poiKind: 'OB',
+        poiHighPrice: '94200.00',
+        poiLowPrice: '94000.00',
+        checklist: [
+          {
+            ruleKey: 'HTF_BIAS_ALIGNED',
+            gateType: 'MANDATORY',
+            passed: true,
+            reason: 'Aligned with 1D/4h BULLISH bias',
+            evidenceRefIds: ['bos_4h_1'],
+          },
+          {
+            ruleKey: 'LIQUIDITY_SWEEP',
+            gateType: 'CONFLUENCE',
+            passed: true,
+            reason: 'Swept SSL',
+            evidenceRefIds: ['sweep_1'],
+          },
+          {
+            ruleKey: 'DISPLACEMENT_STRUCTURE',
+            gateType: 'CONFLUENCE',
+            passed: true,
+            reason: 'Confirmed BOS + displacement',
+            evidenceRefIds: ['bos_1'],
+          },
+          {
+            ruleKey: 'UNMITIGATED_POI',
+            gateType: 'MANDATORY',
+            passed: true,
+            reason: 'Active OB',
+            evidenceRefIds: ['ob_bull_1765478100000'],
+          },
+          {
+            ruleKey: 'ACTIVE_KILLZONE',
+            gateType: 'CONFLUENCE',
+            passed: true,
+            reason: 'NY AM Killzone',
+            evidenceRefIds: ['kz_ny_am'],
+          },
+          {
+            ruleKey: 'MIN_RR_SATISFIED',
+            gateType: 'MANDATORY',
+            passed: true,
+            reason: 'RR 2.50 >= 2.00',
+            evidenceRefIds: ['ob_bull_1765478100000'],
+          },
+        ],
+        passedRulesCount: 6,
+        mandatoryPassed: true,
+        mtfConfluence: {
+          htfBias: {
+            overallBias: 'BULLISH',
+            byTimeframe: { '1D': 'BULLISH', '4h': 'BULLISH', '1h': 'BULLISH' },
+            confirmedCount: 3,
+          },
+          ltfBias: 'BULLISH',
+          alignment: 'ALIGNED_BULLISH',
+          alignedTimeframes: ['1D', '4h', '1h'],
+          conflictingTimeframes: [],
+          htfStructureCount: 2,
+          htfPoiCount: 1,
+          confluenceScore: 100,
+        },
+        invalidationRule: 'Closed candle below 94000.00',
+        explanationMode: 'DETERMINISTIC_ONLY',
+        status: 'PENDING_ENTRY',
+        outcome: null,
+        anchorTimeUtc: 1765478100000,
+        confirmedAtUtc: 1765479900000,
+        activatedAtUtc: null,
+        completedAtUtc: null,
+        invalidatedAtUtc: null,
+        expiredAtUtc: null,
+        activeKillzones: ['NY_AM'],
+      },
+    });
+    expect(explainInput.grade).toBe('A+');
+
+    const reqParsed = ExplainSignalRequestSchema.parse({});
+    expect(reqParsed.promptVersion).toBe(AI_EXPLAIN_PROMPT_VERSION);
+    expect(reqParsed.forceRefresh).toBe(false);
+
+    const validExplanation = {
+      rationale:
+        'Bullish 1D/4h alignment with a confirmed sell-side sweep and active 15m order block inside NY AM.',
+      invalidationSummary: 'Setup invalidates on a 15m candle close below 94000.00.',
+      riskRewardSummary: 'Entry 94200.00, SL 93950.00, TP1 94825.00, TP2 95075.00 (R:R 2.5).',
+      qualifiedConfidence: {
+        level: 'HIGH' as const,
+        evidenceBasis: '6/6 deterministic rules confirmed with ALIGNED_BULLISH MTF confluence.',
+      },
+      evidenceChecklist: ['HTF_BIAS_ALIGNED: 1D/4h bullish', 'LIQUIDITY_SWEEP: SSL swept'],
+      caveat: MANDATORY_AI_CAVEAT,
+      groundedLevels: {
+        direction: 'LONG' as const,
+        grade: 'A+' as const,
+        entryPrice: '94200.00',
+        slPrice: '93950.00',
+        tp1Price: '94825.00',
+        tp2Price: '95075.00',
+        invalidationPrice: '94000.00',
+        rrRatio: 2.5,
+      },
+    };
+
+    expect(AiStructuredExplanationSchema.safeParse(validExplanation).success).toBe(true);
+    expect(
+      AiStructuredExplanationSchema.safeParse({ ...validExplanation, caveat: '' }).success,
+    ).toBe(false);
+
+    expect(
+      AiExplanationResultSchema.safeParse({
+        signalId: explainInput.signalId,
+        promptVersion: AI_EXPLAIN_PROMPT_VERSION,
+        inputHash: hash64,
+        explanationMode: 'AI_ENRICHED',
+        provider: 'gemini',
+        model: 'gemini-2.5-flash',
+        cached: false,
+        generatedUtcMs: 1765480005000,
+        latencyMs: 120,
+        degradedReason: null,
+        explanation: validExplanation,
+        tokenUsage: { inputTokens: 320, outputTokens: 180 },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      AiServiceStatusSchema.safeParse({
+        status: 'GEMINI_READY',
+        dailyCallsUsed: 1,
+        dailyCallCap: 200,
+        gemini: {
+          provider: 'gemini',
+          configured: true,
+          circuitState: 'CLOSED',
+          recentFailureCount: 0,
+          openedAtUtcMs: null,
+          cooldownUntilUtcMs: null,
+        },
+        ollama: {
+          provider: 'ollama',
+          configured: true,
+          circuitState: 'CLOSED',
+          recentFailureCount: 0,
+          openedAtUtcMs: null,
+          cooldownUntilUtcMs: null,
+        },
       }).success,
     ).toBe(true);
   });

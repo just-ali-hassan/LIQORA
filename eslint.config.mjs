@@ -60,26 +60,26 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/analysis-engine/**/*.ts'],
+    files: ['packages/analysis-engine/**/*.ts', 'packages/ai-layer/**/*.ts'],
     rules: {
       'no-restricted-properties': [
         'error',
         {
           object: 'Date',
           property: 'now',
-          message: 'Use injected candle UTC timestamps or Virtual Clock in analysis-engine.',
+          message: 'Use injected candle UTC timestamps or Virtual Clock in deterministic packages.',
         },
         {
           object: 'Math',
           property: 'random',
-          message: 'analysis-engine must remain purely deterministic (no Math.random).',
+          message: 'Must remain deterministic (no Math.random).',
         },
       ],
       'no-restricted-syntax': [
         'error',
         {
           selector: 'NewExpression[callee.name="Date"][arguments.length=0]',
-          message: 'Zero-argument new Date() is forbidden in deterministic analysis-engine.',
+          message: 'Zero-argument new Date() is forbidden; use injected Virtual Clock.',
         },
       ],
     },
