@@ -1,28 +1,57 @@
-import { AlertTriangle, Bot, CheckCircle2, Layers, Minus, ShieldAlert } from 'lucide-react';
+import { useMemo } from 'react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, Layers } from 'lucide-react';
 import { FEATURE_FLAGS } from '@liqora/contracts';
 import { formatProvenanceLabel } from '../lib/provenance.js';
 import { formatTimestampInTimezone } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
+import {
+  AiExplanationNotice,
+  CaveatFooter,
+  DirectionChip,
+  GradeBadge,
+  MtfAlignmentStrip,
+  RuleChecklistList,
+  StaleAnalysisBanner,
+  TradePlanCard,
+} from './SignalPresentation.js';
 
 export interface AnalysisPanelProps {
   readonly compact?: boolean;
 }
 
-const PLACEHOLDER_RULES = [
-  { name: 'HTF Bias Alignment (4h / 1D)', detail: 'Deterministic structure check — Phase 3' },
-  { name: 'Liquidity Sweep (EQH / EQL)', detail: 'Session sweep validation — Phase 3' },
-  { name: 'FVG / Order Block POI', detail: 'Unmitigated zone overlap — Phase 3' },
-  { name: 'ICT Killzone Window', detail: 'NY AM / London DST-safe window — Phase 3' },
-  { name: 'Minimum 1:2 R:R Gate', detail: 'Pre-trade risk ratio check — Phase 3' },
-] as const;
-
 export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
-  const { activeSymbol, activeTimeframe, activeFeedProvenance, uiSettings, candles, nowUtcMs } =
-    useAppState();
+  const {
+    activeSymbol,
+    activeTimeframe,
+    activeFeedProvenance,
+    analysisSnapshot,
+    signals,
+    uiSettings,
+    candles,
+    nowUtcMs,
+    setScreen,
+    setSelectedSignalId,
+  } = useAppState();
 
-  const latestCandleTime = candles.at(-1)?.openTimeUtcMs ?? nowUtcMs;
-  const analyzedAtLabel = formatTimestampInTimezone(latestCandleTime, uiSettings.timezone);
+  const displayedSignal = useMemo(() => {
+    if (analysisSnapshot?.activeSignal) {
+      return analysisSnapshot.activeSignal;
+    }
+    // If latest evaluation yielded a SKIP setup persisted in signals, surface its checklist honestly
+    return signals.find((sig) => sig.symbol === activeSymbol && sig.tf === activeTimeframe) ?? null;
+  }, [activeSymbol, activeTimeframe, analysisSnapshot?.activeSignal, signals]);
+
+  const analyzedAtUtc =
+    analysisSnapshot?.evaluationNowUtc ?? candles.at(-1)?.openTimeUtcMs ?? nowUtcMs;
+  const analyzedAtLabel = formatTimestampInTimezone(analyzedAtUtc, uiSettings.timezone);
   const aiPlannedLabel = FEATURE_FLAGS.AI_EXPLANATIONS.plannedLabel;
+  const isStale = activeFeedProvenance.feedState === 'STALE';
+
+  const direction = displayedSignal ? displayedSignal.direction : 'NO_SETUP';
+  const grade = displayedSignal ? displayedSignal.grade : 'SKIP';
+  const passedCount = displayedSignal ? displayedSignal.evidence.passedRulesCount : 0;
+  const mtfConfluence =
+    displayedSignal?.evidence.mtfConfluence ?? analysisSnapshot?.mtfConfluence ?? null;
 
   return (
     <aside
@@ -68,35 +97,52 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
           </div>
           <div
             className={`mt-1.5 text-[11px] font-medium ${
-              activeFeedProvenance.isMock ? 'text-warn-text' : 'text-text-secondary'
+              activeFeedProvenance.isMock ? 'text-warn-text' : 'text-ok-text'
             }`}
           >
             {activeFeedProvenance.isMock
-              ? 'MOCK DATA — sample values (Phase 1 placeholder)'
-              : 'BINANCE PUBLIC feed active — SMC signals & AI rationale arrive in Phase 3/4'}
+              ? 'MOCK DATA — deterministic SMC analysis on seeded candles'
+              : 'BINANCE PUBLIC — deterministic SMC analysis on verified feed'}
           </div>
         </section>
 
+        {isStale && <StaleAnalysisBanner />}
+
         {/* 2. Setup Direction & Deterministic Grade */}
         <section className="rounded-[10px] border border-border-subtle bg-bg-elevated p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-sm border border-border-strong bg-bg-base px-2 py-1 text-xs font-bold text-neutral-text">
-              <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>NO SETUP</span>
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <DirectionChip direction={direction} />
             <div className="flex items-center gap-1.5">
-              <span className="rounded border border-border-strong bg-bg-base px-2 py-0.5 text-[10px] font-semibold text-neutral-text">
-                PLACEHOLDER
+              <span className="rounded border border-border-strong bg-bg-base px-2 py-0.5 text-[10px] font-semibold text-accent-strong">
+                DETERMINISTIC
               </span>
-              <span className="rounded border border-border-strong bg-bg-base px-2 py-0.5 text-xs font-bold text-text-primary">
-                Grade: Skip
-              </span>
+              <GradeBadge grade={grade} testId="analysis-panel-grade-badge" />
             </div>
           </div>
           <p className="mt-2 text-[11px] text-text-secondary">
-            Deterministic rule grade — not a probability of profit. No trade signals are generated
-            in Phase 1.
+            Deterministic rule grade — not a probability of profit.
           </p>
+
+          {mtfConfluence && (
+            <div className="mt-3 border-t border-border-subtle pt-2.5">
+              <MtfAlignmentStrip confluence={mtfConfluence} ltfLabel={activeTimeframe} />
+            </div>
+          )}
+
+          {displayedSignal && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSignalId(displayedSignal.id);
+                setScreen('signals');
+              }}
+              data-testid="analysis-inspect-signal-btn"
+              className="mt-2.5 inline-flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-[6px] border border-border-strong bg-bg-base px-2.5 text-xs font-semibold text-text-primary hover:bg-bg-overlay"
+            >
+              <span>Inspect in Signal Details</span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            </button>
+          )}
         </section>
 
         {/* 3. Rule Confirmation Checklist */}
@@ -105,110 +151,38 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
             <h3 className="text-xs font-semibold tracking-wider text-text-secondary uppercase">
               Rule Checklist
             </h3>
-            <span className="tabular-nums text-[11px] font-medium text-neutral-text">
-              0 of 5 (Phase 3)
+            <span
+              className="tabular-nums text-[11px] font-medium text-text-primary"
+              data-testid="analysis-panel-rule-count"
+            >
+              {passedCount} of 6 confirmed
             </span>
           </div>
 
-          <ul className="mt-2.5 space-y-2 text-xs">
-            {PLACEHOLDER_RULES.map((rule) => (
-              <li
-                key={rule.name}
-                className="flex items-start justify-between gap-2 rounded-[6px] border border-border-subtle bg-bg-base/60 px-2.5 py-2"
-              >
-                <div>
-                  <div className="font-medium text-text-primary">{rule.name}</div>
-                  <div className="text-[11px] text-text-secondary">{rule.detail}</div>
-                </div>
-                <span className="shrink-0 rounded border border-border-subtle bg-bg-elevated px-1.5 py-0.5 text-[10px] font-semibold text-neutral-text">
-                  — N/A
-                </span>
-              </li>
-            ))}
-          </ul>
+          <RuleChecklistList
+            checklist={displayedSignal ? displayedSignal.evidence.checklist : null}
+            confirmedAtUtc={displayedSignal?.evidence.confirmedAtUtc}
+            timezone={uiSettings.timezone}
+          />
         </section>
 
-        {/* 4. Invalidation */}
-        <section className="rounded-[10px] border border-border-subtle bg-bg-elevated p-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold tracking-wider text-text-secondary uppercase">
-              Invalidation
-            </h3>
-            <span className="tabular-nums text-xs font-semibold text-text-primary">—</span>
-          </div>
-          <p className="mt-1.5 text-xs text-text-secondary">
-            Exact candle-body invalidation level is computed deterministically in Phase 3.
-          </p>
-        </section>
+        {/* 4 & 5. Invalidation + Trade Plan */}
+        <TradePlanCard
+          entryPrice={displayedSignal ? displayedSignal.entryPrice : null}
+          slPrice={displayedSignal ? displayedSignal.slPrice : null}
+          tp1Price={displayedSignal ? displayedSignal.tp1Price : null}
+          tp2Price={displayedSignal ? displayedSignal.tp2Price : null}
+          rrRatio={displayedSignal ? displayedSignal.rrRatio : null}
+          invalidationPrice={displayedSignal ? displayedSignal.invalidationPrice : null}
+          invalidationRule={displayedSignal ? displayedSignal.evidence.invalidationRule : null}
+        />
 
-        {/* 5. Trade Plan */}
-        <section className="rounded-[10px] border border-border-subtle bg-bg-elevated p-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold tracking-wider text-text-secondary uppercase">
-              Trade Plan (Placeholder)
-            </h3>
-            <span className="rounded border border-border-subtle bg-bg-base px-2 py-0.5 text-[10px] font-semibold text-neutral-text">
-              Min 1:2 R:R
-            </span>
-          </div>
-
-          <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded bg-bg-base/70 px-2.5 py-1.5">
-              <dt className="text-[10px] text-text-secondary">Entry</dt>
-              <dd className="tabular-nums font-semibold text-text-primary">—</dd>
-            </div>
-            <div className="rounded bg-bg-base/70 px-2.5 py-1.5">
-              <dt className="text-[10px] text-text-secondary">Stop Loss (SL)</dt>
-              <dd className="tabular-nums font-semibold text-text-primary">—</dd>
-            </div>
-            <div className="rounded bg-bg-base/70 px-2.5 py-1.5">
-              <dt className="text-[10px] text-text-secondary">Take Profit 1</dt>
-              <dd className="tabular-nums font-semibold text-text-primary">—</dd>
-            </div>
-            <div className="rounded bg-bg-base/70 px-2.5 py-1.5">
-              <dt className="text-[10px] text-text-secondary">Take Profit 2</dt>
-              <dd className="tabular-nums font-semibold text-text-primary">—</dd>
-            </div>
-          </dl>
-
-          <p className="tabular-nums mt-2 text-[11px] text-text-secondary">
-            R:R = (TP − Entry) ÷ (Entry − SL) = —
-          </p>
-        </section>
-
-        {/* 6. AI Rationale (`Planned — Phase 4`) */}
-        <section className="rounded-[10px] border border-border-subtle bg-bg-elevated p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Bot className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-              <h3 className="text-xs font-semibold text-text-primary">AI-generated explanation</h3>
-            </div>
-            <span className="rounded-full border border-border-strong bg-bg-base px-2 py-0.5 text-[10px] font-semibold text-neutral-text">
-              {aiPlannedLabel}
-            </span>
-          </div>
-
-          <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-            Phase 1 placeholder: Gemini primary and Ollama local fallback rationales are{' '}
-            <strong className="font-semibold text-text-primary">{aiPlannedLabel}</strong>. No
-            fabricated trade signals or confidence scores are displayed.
-          </p>
-        </section>
+        {/* 6. AI Rationale (`DETERMINISTIC_ONLY` / `Planned — Phase 4`) */}
+        <AiExplanationNotice />
       </div>
 
       {/* 7. Mandatory Caveat Footer (Always Visible, Non-Collapsible) */}
-      <footer
-        data-testid="ai-caveat-footer"
-        className="shrink-0 border-t border-border-subtle bg-bg-elevated px-3.5 py-2.5 text-[11px] leading-snug text-text-secondary"
-      >
-        <div className="flex items-start gap-2">
-          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn-text" aria-hidden="true" />
-          <span>
-            Analysis only — not financial advice. No outcome is guaranteed. Verify independently
-            before acting.
-          </span>
-        </div>
-      </footer>
+      <CaveatFooter testId="ai-caveat-footer" />
     </aside>
   );
 }

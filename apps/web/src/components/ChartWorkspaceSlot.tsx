@@ -24,8 +24,8 @@ import type { Timeframe } from '@liqora/contracts';
 import {
   ChartCanvas,
   OVERLAY_LAYER_META,
-  buildPlaceholderOverlays,
-  filterVisiblePlaceholderOverlays,
+  buildDeterministicOverlays,
+  filterVisibleSmcOverlays,
   type CrosshairReadout,
 } from '../charting/index.js';
 import { formatProvenanceLabel } from '../lib/provenance.js';
@@ -46,6 +46,7 @@ export function ChartWorkspaceSlot() {
     candles,
     candlesLoading,
     candlesError,
+    analysisSnapshot,
     isResyncing,
     refreshChartData,
     overlayVisibility,
@@ -69,14 +70,14 @@ export function ChartWorkspaceSlot() {
   const [tabletAnalysisDrawer, setTabletAnalysisDrawer] = useState(false);
   const [layersSheetOpen, setLayersSheetOpen] = useState(false);
 
-  const allPlaceholderOverlays = useMemo(
-    () => buildPlaceholderOverlays(candles, activeSymbol, activeTimeframe),
-    [activeSymbol, activeTimeframe, candles],
+  const allDeterministicOverlays = useMemo(
+    () => buildDeterministicOverlays(analysisSnapshot, activeTimeframe),
+    [activeTimeframe, analysisSnapshot],
   );
 
   const visibleOverlays = useMemo(
-    () => filterVisiblePlaceholderOverlays(allPlaceholderOverlays, overlayVisibility),
-    [allPlaceholderOverlays, overlayVisibility],
+    () => filterVisibleSmcOverlays(allDeterministicOverlays, overlayVisibility),
+    [allDeterministicOverlays, overlayVisibility],
   );
 
   const activeLayerCount = useMemo(
@@ -255,7 +256,7 @@ export function ChartWorkspaceSlot() {
             onClick={() => setLayersSheetOpen(true)}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-border-strong bg-bg-elevated px-2.5 text-xs font-medium text-text-primary hover:bg-bg-overlay md:min-h-[34px] lg:hidden"
             data-testid="mobile-layers-btn"
-            aria-label="Open SMC placeholder layers"
+            aria-label="Open SMC/ICT overlay layers"
           >
             <Layers className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
             <span>Layers</span>
@@ -332,16 +333,19 @@ export function ChartWorkspaceSlot() {
         </div>
       </div>
 
-      {/* Desktop SMC/ICT Placeholder Overlay De-Cluttering Toolbar (`lg:flex`) */}
+      {/* Desktop Deterministic SMC/ICT Overlay De-Cluttering Toolbar (`lg:flex`) */}
       <div
         className="hidden flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-bg-surface/90 px-3 py-1.5 lg:flex"
         data-testid="overlay-toolbar"
         role="toolbar"
-        aria-label="SMC/ICT placeholder overlay toggles"
+        aria-label="Deterministic SMC/ICT overlay toggles"
       >
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 rounded border border-border-strong bg-bg-elevated px-1.5 py-0.5 text-[10px] font-bold text-neutral-text">
-            SMC PLACEHOLDER (Phase 3)
+          <span
+            data-testid="deterministic-smc-badge"
+            className="mr-1 rounded border border-accent/50 bg-bg-elevated px-1.5 py-0.5 text-[10px] font-bold text-accent-strong"
+          >
+            DETERMINISTIC SMC
           </span>
 
           {OVERLAY_LAYER_META.map((layer) => {
@@ -461,8 +465,8 @@ export function ChartWorkspaceSlot() {
           aria-live="polite"
         >
           {overlayVisibility.hideAll
-            ? '0 visible PLACEHOLDER overlays (Hidden)'
-            : `${visibleOverlays.length} visible PLACEHOLDER overlays (${activeLayerCount}/7 layers)`}
+            ? '0 visible deterministic overlays (Hidden)'
+            : `${visibleOverlays.length} visible deterministic overlays (${activeLayerCount}/7 layers)`}
         </div>
       </div>
 
@@ -603,7 +607,8 @@ export function ChartWorkspaceSlot() {
               <div>
                 <h2 className="text-sm font-semibold text-text-primary">SMC/ICT Overlay Layers</h2>
                 <p className="text-[11px] text-text-secondary">
-                  Phase 1 striped PLACEHOLDER layers (deterministic engine in Phase 3)
+                  Deterministic SMC/ICT layers (OB, FVG, Liquidity, BOS/CHoCH, POI, Entry/SL/TP,
+                  Killzones)
                 </p>
               </div>
               <button

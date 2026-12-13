@@ -7,6 +7,7 @@ import { PlaceholderScreen } from './components/PlaceholderScreen.js';
 import { SafetyStatusBar } from './components/SafetyStatusBar.js';
 import { SettingsScreen } from './components/SettingsScreen.js';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal.js';
+import { SignalDetailsScreen } from './components/SignalDetailsScreen.js';
 import { ToastContainer } from './components/ToastContainer.js';
 import { TypedConfirmDialog } from './components/TypedConfirmDialog.js';
 import { SCREEN_MAP } from './lib/screens.js';
@@ -33,6 +34,8 @@ function AppShell() {
             <OverviewScreen />
           ) : activeScreen === 'chart' ? (
             <ChartWorkspaceSlot />
+          ) : activeScreen === 'signals' ? (
+            <SignalDetailsScreen />
           ) : activeScreen === 'settings' ? (
             <SettingsScreen />
           ) : (

@@ -90,6 +90,12 @@ export function buildChartOverlays(input: {
       kind: 'OB',
       label: ob.direction === 'BULLISH' ? 'Bull OB' : 'Bear OB',
       isPlaceholder: false,
+      status:
+        ob.status === 'ACTIVE'
+          ? 'ACTIVE'
+          : ob.status === 'INVALIDATED'
+            ? 'INVALIDATED'
+            : 'MITIGATED',
       startUtcMs: ob.anchorTimeUtc,
       endUtcMs: ob.invalidatedAtUtc ?? ob.mitigatedAtUtc ?? endHorizon,
       highPrice: ob.highPrice,
@@ -111,6 +117,12 @@ export function buildChartOverlays(input: {
       kind: 'FVG',
       label: fvg.direction === 'BULLISH' ? 'Bull FVG' : 'Bear FVG',
       isPlaceholder: false,
+      status:
+        fvg.status === 'ACTIVE'
+          ? 'ACTIVE'
+          : fvg.status === 'INVERTED'
+            ? 'INVALIDATED'
+            : 'MITIGATED',
       startUtcMs: fvg.anchorTimeUtc,
       endUtcMs: fvg.invertedAtUtc ?? fvg.mitigatedAtUtc ?? endHorizon,
       highPrice: fvg.highPrice,
@@ -128,6 +140,7 @@ export function buildChartOverlays(input: {
       kind: 'LIQUIDITY',
       label: pool.poolKind === 'EQH' ? 'EQH (BSL)' : 'EQL (SSL)',
       isPlaceholder: false,
+      status: pool.status === 'ACTIVE' ? 'ACTIVE' : 'MITIGATED',
       startUtcMs: pool.anchorTimeUtc,
       endUtcMs: pool.sweptAtUtc ?? pool.consumedAtUtc ?? endHorizon,
       price: pool.price,
@@ -140,6 +153,7 @@ export function buildChartOverlays(input: {
       kind: 'LIQUIDITY',
       label: `Sweep ${sweep.side}`,
       isPlaceholder: false,
+      status: 'ACTIVE',
       startUtcMs: sweep.anchorTimeUtc,
       endUtcMs: sweep.confirmedAtUtc,
       price: sweep.sweepExtremePrice,
@@ -152,6 +166,7 @@ export function buildChartOverlays(input: {
       kind: brk.kind,
       label: `${brk.kind === 'CHOCH' ? 'CHoCH' : 'BOS'} ${brk.direction === 'BULLISH' ? 'Bull' : 'Bear'}`,
       isPlaceholder: false,
+      status: 'ACTIVE',
       startUtcMs: brk.anchorTimeUtc,
       endUtcMs: brk.breakTimeUtc,
       price: brk.price,
@@ -164,6 +179,7 @@ export function buildChartOverlays(input: {
       kind: 'KILLZONE',
       label: formatKillzoneLabel(kz.killzone),
       isPlaceholder: false,
+      status: 'ACTIVE',
       startUtcMs: kz.startUtcMs,
       endUtcMs: kz.endUtcMs,
     });
@@ -181,6 +197,7 @@ export function buildChartOverlays(input: {
         kind: 'POI',
         label: `POI (${featuredSetup.grade} ${featuredSetup.direction})`,
         isPlaceholder: false,
+        status: 'ACTIVE',
         startUtcMs: featuredSetup.anchorTimeUtc,
         endUtcMs: endHorizon,
         highPrice: featuredSetup.poiHighPrice,
@@ -193,6 +210,7 @@ export function buildChartOverlays(input: {
         kind: 'ENTRY_SL_TP',
         label: `Entry ${featuredSetup.direction} (${featuredSetup.grade})`,
         isPlaceholder: false,
+        status: 'ACTIVE',
         startUtcMs: featuredSetup.confirmedAtUtc,
         endUtcMs: endHorizon,
         price: featuredSetup.entryPrice,
@@ -202,6 +220,7 @@ export function buildChartOverlays(input: {
         kind: 'ENTRY_SL_TP',
         label: 'SL',
         isPlaceholder: false,
+        status: 'ACTIVE',
         startUtcMs: featuredSetup.confirmedAtUtc,
         endUtcMs: endHorizon,
         price: featuredSetup.slPrice,
@@ -211,10 +230,25 @@ export function buildChartOverlays(input: {
         kind: 'ENTRY_SL_TP',
         label: `TP1 (${featuredSetup.rrRatio.toFixed(1)}R)`,
         isPlaceholder: false,
+        status: 'ACTIVE',
         startUtcMs: featuredSetup.confirmedAtUtc,
         endUtcMs: endHorizon,
         price: featuredSetup.tp1Price,
       },
+      ...(featuredSetup.tp2Price !== null
+        ? [
+            {
+              id: `tp2_${featuredSetup.id}`,
+              kind: 'ENTRY_SL_TP' as const,
+              label: 'TP2',
+              isPlaceholder: false,
+              status: 'ACTIVE' as const,
+              startUtcMs: featuredSetup.confirmedAtUtc,
+              endUtcMs: endHorizon,
+              price: featuredSetup.tp2Price,
+            },
+          ]
+        : []),
     );
   }
 

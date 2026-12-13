@@ -43,7 +43,10 @@ export interface OverlayTokens {
   readonly killzoneAsian: string;
   readonly killzoneLondon: string;
   readonly killzoneNyAm: string;
+  readonly killzoneNyPm: string;
   readonly killzoneSilverBullet: string;
+  readonly poiFill: string;
+  readonly referenceStroke: string;
   readonly placeholderStroke: string;
 }
 
@@ -138,8 +141,33 @@ export const OVERLAY_TOKENS: OverlayTokens = {
   killzoneAsian: 'rgba(99, 102, 241, 0.06)',
   killzoneLondon: 'rgba(14, 165, 233, 0.06)',
   killzoneNyAm: 'rgba(20, 184, 166, 0.06)',
+  killzoneNyPm: 'rgba(20, 184, 166, 0.05)',
   killzoneSilverBullet: 'rgba(34, 211, 238, 0.09)',
+  poiFill: 'rgba(34, 211, 238, 0.08)',
+  referenceStroke: 'rgba(148, 163, 184, 0.65)',
   placeholderStroke: 'rgba(148, 163, 184, 0.45)',
+};
+
+export const LIGHT_OVERLAY_TOKENS: OverlayTokens = {
+  obBullStroke: 'rgba(37, 99, 235, 0.72)',
+  obBullFill: 'rgba(59, 130, 246, 0.16)',
+  obBearStroke: 'rgba(126, 34, 206, 0.72)',
+  obBearFill: 'rgba(168, 85, 247, 0.16)',
+  fvgBullStroke: 'rgba(13, 148, 136, 0.72)',
+  fvgBullFill: 'rgba(20, 184, 166, 0.14)',
+  fvgBearStroke: 'rgba(190, 24, 93, 0.72)',
+  fvgBearFill: 'rgba(244, 114, 182, 0.14)',
+  liquidityStroke: 'rgba(51, 65, 85, 0.82)',
+  bosStroke: 'rgba(71, 85, 105, 0.88)',
+  chochStroke: 'rgba(109, 40, 217, 0.88)',
+  killzoneAsian: 'rgba(99, 102, 241, 0.07)',
+  killzoneLondon: 'rgba(14, 165, 233, 0.07)',
+  killzoneNyAm: 'rgba(20, 184, 166, 0.07)',
+  killzoneNyPm: 'rgba(20, 184, 166, 0.06)',
+  killzoneSilverBullet: 'rgba(8, 145, 178, 0.1)',
+  poiFill: 'rgba(8, 145, 178, 0.08)',
+  referenceStroke: 'rgba(71, 85, 105, 0.68)',
+  placeholderStroke: 'rgba(100, 116, 139, 0.45)',
 };
 
 export function resolveThemeTokens(theme: UiTheme, colorBlindMode: boolean): ThemeTokens {
@@ -198,7 +226,7 @@ export function buildChartTheme(theme: UiTheme, colorBlindMode: boolean): ChartT
     bullCandle: tokens.bull,
     bearCandle: tokens.bear,
     accent: tokens.accent,
-    overlays: OVERLAY_TOKENS,
+    overlays: theme === 'light' ? LIGHT_OVERLAY_TOKENS : OVERLAY_TOKENS,
   };
 }
 

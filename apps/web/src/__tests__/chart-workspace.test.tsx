@@ -5,8 +5,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
+  type AnalysisSnapshotPayload,
   type Candle,
+  type DataProvenance,
   type SafetyStateResponse,
+  type SignalRecord,
   type SystemStatus,
   type Timeframe,
   type WatchlistItem,
@@ -147,6 +150,242 @@ function createMockSafetyState(): SafetyStateResponse {
   };
 }
 
+function makeSignalFixture(
+  symbol: string,
+  tf: Timeframe,
+  provenance: DataProvenance,
+): SignalRecord {
+  const now = Date.UTC(2026, 11, 10, 14, 0, 0);
+  const hash64 = 'a'.repeat(64);
+  return {
+    id: '01J00000000000000000000100',
+    provider: provenance.source,
+    provenance,
+    symbol,
+    tf,
+    candleOpenUtcMs: now - 900_000,
+    strategyVersionId: '01J00000000000000000000001',
+    direction: 'LONG',
+    grade: 'A',
+    evidence: {
+      poiId: 'ob_bull_1',
+      poiKind: 'OB',
+      poiHighPrice: '94200.00',
+      poiLowPrice: '94000.00',
+      checklist: [
+        {
+          ruleKey: 'HTF_BIAS_ALIGNED',
+          gateType: 'MANDATORY',
+          passed: true,
+          reason: 'Aligned with 1D/4h BULLISH bias',
+          evidenceRefIds: ['bos_4h_1'],
+        },
+        {
+          ruleKey: 'LIQUIDITY_SWEEP',
+          gateType: 'CONFLUENCE',
+          passed: true,
+          reason: 'Swept SSL pool below 93980.00',
+          evidenceRefIds: ['sweep_1'],
+        },
+        {
+          ruleKey: 'DISPLACEMENT_STRUCTURE',
+          gateType: 'CONFLUENCE',
+          passed: true,
+          reason: 'Confirmed bullish BOS + 1.8x ATR displacement',
+          evidenceRefIds: ['bos_1'],
+        },
+        {
+          ruleKey: 'UNMITIGATED_POI',
+          gateType: 'MANDATORY',
+          passed: true,
+          reason: 'Active unmitigated Bull OB',
+          evidenceRefIds: ['ob_bull_1'],
+        },
+        {
+          ruleKey: 'ACTIVE_KILLZONE',
+          gateType: 'CONFLUENCE',
+          passed: false,
+          reason: 'Outside active NY/London Killzone',
+          evidenceRefIds: [],
+        },
+        {
+          ruleKey: 'MIN_RR_SATISFIED',
+          gateType: 'MANDATORY',
+          passed: true,
+          reason: 'R:R 2.50 >= 2.00 minimum gate',
+          evidenceRefIds: ['ob_bull_1'],
+        },
+      ],
+      passedRulesCount: 5,
+      mandatoryPassed: true,
+      mtfConfluence: {
+        htfBias: {
+          overallBias: 'BULLISH',
+          byTimeframe: { '1D': 'BULLISH', '4h': 'BULLISH', '1h': 'BULLISH' },
+          confirmedCount: 3,
+        },
+        ltfBias: 'BULLISH',
+        alignment: 'ALIGNED_BULLISH',
+        alignedTimeframes: ['1D', '4h', '1h'],
+        conflictingTimeframes: [],
+        htfStructureCount: 4,
+        htfPoiCount: 2,
+        confluenceScore: 92,
+      },
+      invalidationRule: 'Setup invalid if a 15m candle body closes below 93950.00',
+      explanationMode: 'DETERMINISTIC_ONLY',
+      status: 'PENDING_ENTRY',
+      outcome: null,
+      anchorTimeUtc: now - 1_800_000,
+      confirmedAtUtc: now,
+      activatedAtUtc: null,
+      completedAtUtc: null,
+      invalidatedAtUtc: null,
+      expiredAtUtc: null,
+      activeKillzones: [],
+    },
+    invalidationPrice: '93950.00',
+    entryPrice: '94200.00',
+    slPrice: '93950.00',
+    tp1Price: '94825.00',
+    tp2Price: '95075.00',
+    rrRatio: 2.5,
+    inputHash: hash64,
+    explanationMode: 'DETERMINISTIC_ONLY',
+    aiRationale: null,
+    aiProvider: null,
+    aiGeneratedUtcMs: null,
+    createdUtcMs: now,
+  };
+}
+
+function makeAnalysisSnapshotFixture(
+  symbol: string,
+  tf: Timeframe,
+  provenance: DataProvenance,
+  includeSignal = true,
+): AnalysisSnapshotPayload {
+  const now = Date.UTC(2026, 11, 10, 14, 0, 0);
+  const signal =
+    includeSignal && provenance.feedState === 'HEALTHY'
+      ? makeSignalFixture(symbol, tf, provenance)
+      : null;
+
+  return {
+    symbol,
+    tf,
+    provenance,
+    strategyVersionId: '01J00000000000000000000001',
+    evaluationNowUtc: now,
+    inputHash: 'a'.repeat(64),
+    explanationMode: 'DETERMINISTIC_ONLY',
+    atrLatest: '140.00',
+    ltfBias: 'BULLISH',
+    mtfConfluence: {
+      htfBias: {
+        overallBias: 'BULLISH',
+        byTimeframe: { '1D': 'BULLISH', '4h': 'BULLISH', '1h': 'BULLISH' },
+        confirmedCount: 3,
+      },
+      ltfBias: 'BULLISH',
+      alignment: 'ALIGNED_BULLISH',
+      alignedTimeframes: ['1D', '4h', '1h'],
+      conflictingTimeframes: [],
+      htfStructureCount: 4,
+      htfPoiCount: 2,
+      confluenceScore: 92,
+    },
+    overlays: [
+      {
+        id: 'ob_bull_1',
+        kind: 'OB',
+        label: 'Bull OB',
+        isPlaceholder: false,
+        status: 'ACTIVE',
+        startUtcMs: now - 3_600_000,
+        endUtcMs: now,
+        highPrice: '94200.00',
+        lowPrice: '94000.00',
+      },
+      {
+        id: 'ob_bear_mit',
+        kind: 'OB',
+        label: 'Bear OB',
+        isPlaceholder: false,
+        status: 'MITIGATED',
+        startUtcMs: now - 7_200_000,
+        endUtcMs: now - 3_600_000,
+        highPrice: '94800.00',
+        lowPrice: '94600.00',
+      },
+      {
+        id: 'fvg_bull_1',
+        kind: 'FVG',
+        label: 'Bull FVG',
+        isPlaceholder: false,
+        status: 'ACTIVE',
+        startUtcMs: now - 2_700_000,
+        endUtcMs: now,
+        highPrice: '94380.00',
+        lowPrice: '94260.00',
+      },
+      {
+        id: 'pool_eqh_1',
+        kind: 'LIQUIDITY',
+        label: 'EQH (BSL)',
+        isPlaceholder: false,
+        status: 'ACTIVE',
+        startUtcMs: now - 5_400_000,
+        endUtcMs: now,
+        price: '95100.00',
+      },
+      {
+        id: 'bos_bull_1',
+        kind: 'BOS',
+        label: 'BOS Bull',
+        isPlaceholder: false,
+        status: 'ACTIVE',
+        startUtcMs: now - 1_800_000,
+        endUtcMs: now,
+        price: '94550.00',
+      },
+      {
+        id: 'kz_ny_am',
+        kind: 'KILLZONE',
+        label: 'NY AM',
+        isPlaceholder: false,
+        status: 'ACTIVE',
+        startUtcMs: now - 1_800_000,
+        endUtcMs: now,
+      },
+      {
+        id: 'poi_1',
+        kind: 'POI',
+        label: 'POI (A LONG)',
+        isPlaceholder: false,
+        status: 'ACTIVE',
+        startUtcMs: now - 3_600_000,
+        endUtcMs: now,
+        highPrice: '94200.00',
+        lowPrice: '94000.00',
+      },
+      {
+        id: 'entry_1',
+        kind: 'ENTRY_SL_TP',
+        label: 'Entry LONG (A)',
+        isPlaceholder: false,
+        status: 'ACTIVE',
+        startUtcMs: now - 900_000,
+        endUtcMs: now,
+        price: '94200.00',
+      },
+    ],
+    activeSignal: signal,
+    grades: signal ? [signal.grade] : [],
+    referenceLevels: [],
+  };
+}
+
 function okJson(data: unknown) {
   return new Response(
     JSON.stringify({
@@ -265,15 +504,33 @@ function installBackendMocks(feedState: 'HEALTHY' | 'STALE' | 'MARKET_CLOSED' = 
       const parsed = new URL(url, 'http://127.0.0.1');
       const symbol = parsed.searchParams.get('symbol') ?? 'BTCUSDT';
       const tf = (parsed.searchParams.get('tf') ?? '15m') as Timeframe;
+      const prov = status.feeds[symbol] ?? status.feeds['BTCUSDT']!;
+      const analysis = makeAnalysisSnapshotFixture(symbol, tf, prov);
       return okJson({
         snapshotVersion: 1,
         seq: 10,
         symbol,
         tf,
-        provenance: status.feeds[symbol] ?? status.feeds['BTCUSDT']!,
+        provenance: prov,
         candles: buildMockCandles(symbol, tf),
-        overlays: [],
-        activeSignal: null,
+        overlays: analysis.overlays,
+        activeSignal: analysis.activeSignal,
+      });
+    }
+    if (url.startsWith('/api/v1/analysis/latest')) {
+      const parsed = new URL(url, 'http://127.0.0.1');
+      const symbol = parsed.searchParams.get('symbol') ?? 'BTCUSDT';
+      const tf = (parsed.searchParams.get('tf') ?? '15m') as Timeframe;
+      const prov = status.feeds[symbol] ?? status.feeds['BTCUSDT']!;
+      return okJson(makeAnalysisSnapshotFixture(symbol, tf, prov));
+    }
+    if (url.startsWith('/api/v1/signals/')) {
+      return okJson(makeSignalFixture('BTCUSDT', '15m', status.feeds['BTCUSDT']!));
+    }
+    if (url.startsWith('/api/v1/signals')) {
+      return okJson({
+        items: [makeSignalFixture('BTCUSDT', '15m', status.feeds['BTCUSDT']!)],
+        provenance: status.feeds['BTCUSDT']!,
       });
     }
     if (url === '/api/v1/settings/ui') {
@@ -283,7 +540,7 @@ function installBackendMocks(feedState: 'HEALTHY' | 'STALE' | 'MARKET_CLOSED' = 
   });
 }
 
-describe('LIQORA Slice 1D Chart Workspace, Watchlist, SMC Placeholders & Honest AI Panel', () => {
+describe('LIQORA Slice 3C Chart Workspace, Deterministic Overlays & Honest Analysis Panel', () => {
   const originalWebSocket = window.WebSocket;
 
   beforeEach(() => {
@@ -313,23 +570,24 @@ describe('LIQORA Slice 1D Chart Workspace, Watchlist, SMC Placeholders & Honest 
 
     render(<App />);
 
-    // Watchlist displays all 6 starter symbols with MOCK badges
     for (const sym of STARTER_SYMBOLS) {
       expect(await screen.findByTestId(`watchlist-row-${sym}`)).toBeInTheDocument();
     }
     expect(screen.getByTestId('mock-watermark')).toHaveTextContent('MOCK DATA');
 
-    // Switch to EURUSD via watchlist click
     await user.click(screen.getByTestId('watchlist-row-EURUSD'));
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
         expect.stringContaining('/api/v1/market/candles?symbol=EURUSD&tf=15m'),
         expect.anything(),
       );
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('/api/v1/analysis/latest?symbol=EURUSD&tf=15m'),
+        expect.anything(),
+      );
     });
     expect(screen.getByTestId('active-symbol-label')).toHaveTextContent('EURUSD');
 
-    // Timeframe segmented buttons + keyboard shortcuts 1/2/3/4
     await user.click(screen.getByTestId('tf-btn-4h'));
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -346,7 +604,6 @@ describe('LIQORA Slice 1D Chart Workspace, Watchlist, SMC Placeholders & Honest 
       );
     });
 
-    // Live /ws delta updates active candle OHLCV HUD and watchlist price
     const ws = MockSocket.latest;
     expect(ws).not.toBeNull();
     const updatedBar: Candle = {
@@ -387,54 +644,58 @@ describe('LIQORA Slice 1D Chart Workspace, Watchlist, SMC Placeholders & Honest 
     expect(document.body.textContent).not.toMatch(/\bLIVE\b/);
   });
 
-  it('toggles 7 SMC placeholder layers, Hide All (O) remembering prior layers, Active Only, and renders honest AI panel', async () => {
+  it('renders deterministic SMC overlays without PLACEHOLDER labels, toggles Hide All (O) & Active Only, and shows live deterministic grade + checklist', async () => {
     const user = userEvent.setup();
     installBackendMocks('HEALTHY');
 
     render(<App />);
     await screen.findByTestId('watchlist-row-BTCUSDT');
 
-    // All 7 overlay toggles exist and summary reports PLACEHOLDER count
+    expect(screen.getByTestId('deterministic-smc-badge')).toHaveTextContent('DETERMINISTIC SMC');
     const summaryEl = screen.getByTestId('chart-overlay-summary');
-    expect(summaryEl).toHaveTextContent('PLACEHOLDER');
+    await waitFor(() => {
+      expect(summaryEl).toHaveTextContent('8 visible deterministic overlays');
+    });
+    expect(document.body.textContent).not.toContain('PLACEHOLDER');
 
     await user.click(screen.getByTestId('overlay-toggle-OB'));
     expect(screen.getByTestId('overlay-toggle-OB')).toHaveAttribute('aria-pressed', 'false');
+    expect(summaryEl).toHaveTextContent('6 visible deterministic overlays');
 
-    // Hide All (O) hides all overlays, then pressing O again restores OB=false and others=true
     fireEvent.keyDown(window, { key: 'o' });
     expect(screen.getByTestId('overlay-hide-all-btn')).toHaveAttribute('aria-pressed', 'true');
-    expect(summaryEl).toHaveTextContent('0 visible');
+    expect(summaryEl).toHaveTextContent('0 visible deterministic overlays (Hidden)');
 
     fireEvent.keyDown(window, { key: 'o' });
     expect(screen.getByTestId('overlay-hide-all-btn')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('overlay-toggle-OB')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('overlay-toggle-FVG')).toHaveAttribute('aria-pressed', 'true');
 
-    // Active Only toggle
     await user.click(screen.getByTestId('overlay-active-only-btn'));
     expect(screen.getByTestId('overlay-active-only-btn')).toHaveAttribute('aria-pressed', 'true');
 
-    // Honest AI Analysis panel checks (`Planned — Phase 4`, zero fabricated signals, non-collapsible caveat)
+    // Deterministic grade readout & honest AI block (`DETERMINISTIC_ONLY` / `Planned — Phase 4`)
     const aiPanel = screen.getByTestId('ai-analysis-panel');
+    expect(screen.getByTestId('analysis-panel-grade-badge')).toHaveTextContent('Grade: A');
+    expect(screen.getByTestId('analysis-panel-rule-count')).toHaveTextContent('5 of 6 confirmed');
+    expect(aiPanel).toHaveTextContent('DETERMINISTIC_ONLY');
     expect(aiPanel).toHaveTextContent('Planned — Phase 4');
-    expect(aiPanel).toHaveTextContent('MOCK DATA — sample values');
-    expect(aiPanel).toHaveTextContent('R:R = (TP − Entry) ÷ (Entry − SL)');
+    expect(aiPanel).toHaveTextContent('R:R = (TP1 − Entry) ÷ (Entry − SL) = 2.50');
     expect(screen.getByTestId('ai-caveat-footer')).toHaveTextContent(
       'Analysis only — not financial advice. No outcome is guaranteed. Verify independently before acting.',
     );
 
-    // Mobile Bottom Sheet controls exist and expose Analysis & Watchlist
     expect(screen.getByTestId('mobile-bottom-sheet')).toBeInTheDocument();
   });
 
-  it('displays STALE feed band when backend reports STALE scenario', async () => {
+  it('displays STALE feed band and analysis stale warning when backend reports STALE scenario', async () => {
     installBackendMocks('STALE');
     render(<App />);
 
     expect(await screen.findByTestId('stale-feed-band')).toHaveTextContent(
       'STALE — data may be outdated, orders blocked',
     );
+    expect(screen.getByTestId('analysis-stale-banner')).toBeInTheDocument();
     expect(screen.getByTestId('chart-canvas-container').className).toContain('opacity-70');
   });
 });

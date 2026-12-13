@@ -1,14 +1,15 @@
 import type {
+  IChartApiBase,
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
   SeriesAttachedParameter,
   Time,
-  IChartApiBase,
 } from 'lightweight-charts';
+import type { Candle } from '@liqora/contracts';
 import type { ChartTheme } from '../theme/tokens.js';
-import type { PlaceholderOverlayStyle, PlaceholderSmcOverlay } from './types.js';
+import type { SmcChartOverlay, SmcOverlayStyle } from './types.js';
 
 type ChartCanvasTarget2D = Parameters<IPrimitivePaneRenderer['draw']>[0];
 
@@ -21,6 +22,8 @@ interface ComputedZoneRect {
   readonly stroke: string;
   readonly fill: string;
   readonly hatchColor: string;
+  readonly hatched: boolean;
+  readonly lineWidth: number;
   readonly label: string;
   readonly alpha: number;
   readonly strikethrough: boolean;
@@ -44,18 +47,24 @@ interface ComputedBandItem {
   readonly x1: number;
   readonly x2: number;
   readonly fill: string;
-  readonly hatchColor: string;
   readonly label: string;
   readonly alpha: number;
 }
 
 type ComputedItem = ComputedZoneRect | ComputedLineItem | ComputedBandItem;
 
+interface LabelBox {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+}
+
 function toChartTime(utcMs: number): Time {
   return Math.floor(utcMs / 1000) as Time;
 }
 
-function getStatusAlpha(status: PlaceholderSmcOverlay['status']): number {
+function getStatusAlpha(status: SmcChartOverlay['status']): number {
   if (status === 'mitigated') {
     return 0.4;
   }
@@ -72,7 +81,7 @@ function drawDiagonalHatch(
   w: number,
   h: number,
   color: string,
-  step = 10,
+  step = 9,
 ): void {
   if (w <= 0 || h <= 0) {
     return;
@@ -93,86 +102,138 @@ function drawDiagonalHatch(
 }
 
 function resolveStyleColors(
-  style: PlaceholderOverlayStyle,
+  style: SmcOverlayStyle,
   theme: ChartTheme,
-): { stroke: string; fill: string; dashed: boolean } {
+): { stroke: string; fill: string; dashed: boolean; lineWidth: number } {
   switch (style) {
     case 'zone_ob_bull':
       return {
         stroke: theme.overlays.obBullStroke,
         fill: theme.overlays.obBullFill,
         dashed: false,
+        lineWidth: 1.25,
       };
     case 'zone_ob_bear':
       return {
         stroke: theme.overlays.obBearStroke,
         fill: theme.overlays.obBearFill,
         dashed: false,
+        lineWidth: 1.25,
       };
     case 'zone_fvg_bull':
       return {
         stroke: theme.overlays.fvgBullStroke,
         fill: theme.overlays.fvgBullFill,
         dashed: false,
+        lineWidth: 1.15,
       };
     case 'zone_fvg_bear':
       return {
         stroke: theme.overlays.fvgBearStroke,
         fill: theme.overlays.fvgBearFill,
         dashed: false,
+        lineWidth: 1.15,
       };
     case 'zone_poi':
       return {
         stroke: theme.accent,
-        fill: theme.overlays.fvgBullFill,
+        fill: theme.overlays.poiFill,
         dashed: false,
+        lineWidth: 1.5,
       };
     case 'line_liquidity':
-      return { stroke: theme.overlays.liquidityStroke, fill: '', dashed: true };
+      return { stroke: theme.overlays.liquidityStroke, fill: '', dashed: true, lineWidth: 1.2 };
+    case 'line_reference':
+      return { stroke: theme.overlays.referenceStroke, fill: '', dashed: true, lineWidth: 1 };
     case 'line_bos':
-      return { stroke: theme.overlays.bosStroke, fill: '', dashed: false };
+      return { stroke: theme.overlays.bosStroke, fill: '', dashed: false, lineWidth: 1 };
     case 'line_choch':
-      return { stroke: theme.overlays.chochStroke, fill: '', dashed: true };
+      return { stroke: theme.overlays.chochStroke, fill: '', dashed: true, lineWidth: 1.15 };
     case 'line_entry':
-      return { stroke: theme.textPrimary, fill: '', dashed: false };
+      return { stroke: theme.textPrimary, fill: '', dashed: false, lineWidth: 1.4 };
     case 'line_sl':
-      return { stroke: theme.bearCandle, fill: '', dashed: true };
+      return { stroke: theme.bearCandle, fill: '', dashed: true, lineWidth: 1.4 };
     case 'line_tp':
-      return { stroke: theme.bullCandle, fill: '', dashed: true };
+      return { stroke: theme.bullCandle, fill: '', dashed: true, lineWidth: 1.4 };
     case 'band_killzone_asian':
-      return {
-        stroke: theme.overlays.placeholderStroke,
-        fill: theme.overlays.killzoneAsian,
-        dashed: false,
-      };
+      return { stroke: '', fill: theme.overlays.killzoneAsian, dashed: false, lineWidth: 0 };
     case 'band_killzone_london':
-      return {
-        stroke: theme.overlays.placeholderStroke,
-        fill: theme.overlays.killzoneLondon,
-        dashed: false,
-      };
+      return { stroke: '', fill: theme.overlays.killzoneLondon, dashed: false, lineWidth: 0 };
     case 'band_killzone_ny_am':
-      return {
-        stroke: theme.overlays.placeholderStroke,
-        fill: theme.overlays.killzoneNyAm,
-        dashed: false,
-      };
+      return { stroke: '', fill: theme.overlays.killzoneNyAm, dashed: false, lineWidth: 0 };
+    case 'band_killzone_ny_pm':
+      return { stroke: '', fill: theme.overlays.killzoneNyPm, dashed: false, lineWidth: 0 };
     case 'band_killzone_silver':
-      return {
-        stroke: theme.overlays.placeholderStroke,
-        fill: theme.overlays.killzoneSilverBullet,
-        dashed: false,
-      };
+      return { stroke: '', fill: theme.overlays.killzoneSilverBullet, dashed: false, lineWidth: 0 };
   }
 }
 
-class SmcPlaceholderPaneRenderer implements IPrimitivePaneRenderer {
+function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
+  return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+}
+
+function resolveNonCollidingY(
+  x: number,
+  desiredY: number,
+  width: number,
+  height: number,
+  placed: LabelBox[],
+  maxHeight: number,
+): number {
+  let y = Math.max(height + 2, Math.min(maxHeight - 4, desiredY));
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const candidate: LabelBox = { x1: x, y1: y - height, x2: x + width, y2: y + 2 };
+    if (!placed.some((existing) => boxesOverlap(candidate, existing))) {
+      placed.push(candidate);
+      return y;
+    }
+    y = Math.max(height + 2, y - (height + 3));
+  }
+  placed.push({ x1: x, y1: y - height, x2: x + width, y2: y + 2 });
+  return y;
+}
+
+/**
+ * Resolves a UTC ms timestamp onto an indexed candle coordinate so end timestamps
+ * like `closeTimeUtcMs` (`open + duration - 1`) or future horizon align cleanly.
+ */
+function findNearestBarTimeUtc(candles: readonly Candle[], utcMs: number): number | null {
+  if (candles.length === 0) {
+    return null;
+  }
+  if (utcMs <= candles[0]!.openTimeUtcMs) {
+    return candles[0]!.openTimeUtcMs;
+  }
+  const last = candles[candles.length - 1]!;
+  if (utcMs >= last.openTimeUtcMs) {
+    return last.openTimeUtcMs;
+  }
+  let lo = 0;
+  let hi = candles.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const midOpen = candles[mid]!.openTimeUtcMs;
+    if (midOpen === utcMs) {
+      return midOpen;
+    }
+    if (midOpen < utcMs) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return candles[Math.max(0, hi)]!.openTimeUtcMs;
+}
+
+class SmcOverlayPaneRenderer implements IPrimitivePaneRenderer {
   #items: readonly ComputedItem[] = [];
   #theme: ChartTheme | null = null;
+  #showLabels = true;
 
-  update(items: readonly ComputedItem[], theme: ChartTheme): void {
+  update(items: readonly ComputedItem[], theme: ChartTheme, showLabels: boolean): void {
     this.#items = items;
     this.#theme = theme;
+    this.#showLabels = showLabels;
   }
 
   drawBackground(target: ChartCanvasTarget2D): void {
@@ -187,15 +248,19 @@ class SmcPlaceholderPaneRenderer implements IPrimitivePaneRenderer {
         }
         const left = Math.max(0, Math.min(item.x1, item.x2));
         const right = Math.min(mediaSize.width, Math.max(item.x1, item.x2));
+        if (right <= 0 || left >= mediaSize.width) {
+          continue;
+        }
         const width = Math.max(4, right - left);
         context.save();
         context.globalAlpha = item.alpha;
         context.fillStyle = item.fill;
         context.fillRect(left, 0, width, mediaSize.height);
-        drawDiagonalHatch(context, left, 0, width, mediaSize.height, item.hatchColor, 14);
-        context.fillStyle = theme.textSecondary;
-        context.font = '600 10px Inter, system-ui, sans-serif';
-        context.fillText(item.label, left + 6, 16);
+        if (this.#showLabels && width >= 28) {
+          context.fillStyle = theme.textSecondary;
+          context.font = '600 10px Inter, system-ui, sans-serif';
+          context.fillText(item.label, left + 6, 16);
+        }
         context.restore();
       }
     });
@@ -207,7 +272,7 @@ class SmcPlaceholderPaneRenderer implements IPrimitivePaneRenderer {
       return;
     }
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      let labelSlotOffset = 0;
+      const placedLabels: LabelBox[] = [];
 
       for (const item of this.#items) {
         if (item.kind === 'band') {
@@ -215,42 +280,64 @@ class SmcPlaceholderPaneRenderer implements IPrimitivePaneRenderer {
         }
 
         if (item.kind === 'zone') {
-          const left = Math.max(0, Math.min(item.x1, item.x2));
-          const right = Math.min(mediaSize.width, Math.max(item.x1, item.x2));
+          const rawLeft = Math.min(item.x1, item.x2);
+          const rawRight = Math.max(item.x1, item.x2);
+          if (rawRight < 0 || rawLeft > mediaSize.width) {
+            continue;
+          }
+          const left = Math.max(0, rawLeft);
+          const right = Math.min(mediaSize.width, rawRight);
           const top = Math.min(item.y1, item.y2);
           const bottom = Math.max(item.y1, item.y2);
-          const width = Math.max(12, right - left);
-          const height = Math.max(8, bottom - top);
+          const width = Math.max(10, right - left);
+          const height = Math.max(6, bottom - top);
 
           context.save();
           context.globalAlpha = item.alpha;
           context.fillStyle = item.fill;
           context.fillRect(left, top, width, height);
-          drawDiagonalHatch(context, left, top, width, height, item.hatchColor, 8);
+          if (item.hatched) {
+            drawDiagonalHatch(context, left, top, width, height, item.hatchColor, 8);
+          }
           context.strokeStyle = item.stroke;
-          context.lineWidth = 1.25;
+          context.lineWidth = item.lineWidth;
           context.strokeRect(left, top, width, height);
 
-          context.font = '600 10px "JetBrains Mono", monospace';
-          const textWidth = context.measureText(item.label).width;
-          const badgeY = Math.max(12, top + 12);
-          context.fillStyle = theme.surface;
-          context.fillRect(left + 4, badgeY - 10, textWidth + 8, 13);
-          context.fillStyle = theme.textPrimary;
-          context.fillText(item.label, left + 8, badgeY);
+          if (this.#showLabels) {
+            context.font = '600 10px "JetBrains Mono", monospace';
+            const textWidth = context.measureText(item.label).width;
+            const badgeX = Math.max(4, Math.min(mediaSize.width - textWidth - 12, left + 4));
+            const badgeY = resolveNonCollidingY(
+              badgeX,
+              Math.max(13, top + 12),
+              textWidth + 8,
+              13,
+              placedLabels,
+              mediaSize.height,
+            );
+            context.fillStyle = theme.surface;
+            context.fillRect(badgeX, badgeY - 10, textWidth + 8, 13);
+            context.fillStyle = theme.textPrimary;
+            context.fillText(item.label, badgeX + 4, badgeY);
 
-          if (item.strikethrough) {
-            context.beginPath();
-            context.moveTo(left + 6, badgeY - 3);
-            context.lineTo(left + 8 + textWidth, badgeY - 3);
-            context.stroke();
+            if (item.strikethrough) {
+              context.beginPath();
+              context.moveTo(badgeX + 2, badgeY - 3);
+              context.lineTo(badgeX + 6 + textWidth, badgeY - 3);
+              context.stroke();
+            }
           }
           context.restore();
           continue;
         }
 
-        const left = Math.max(0, Math.min(item.x1, item.x2));
-        const right = Math.min(mediaSize.width - 8, Math.max(item.x1, item.x2));
+        const rawLeft = Math.min(item.x1, item.x2);
+        const rawRight = Math.max(item.x1, item.x2);
+        if (rawRight < 0 || rawLeft > mediaSize.width) {
+          continue;
+        }
+        const left = Math.max(0, rawLeft);
+        const right = Math.min(mediaSize.width - 6, rawRight);
         const y = item.y;
 
         context.save();
@@ -267,7 +354,7 @@ class SmcPlaceholderPaneRenderer implements IPrimitivePaneRenderer {
         context.setLineDash([]);
 
         if (item.sweepMarker) {
-          const sx = Math.max(left + 12, right - 24);
+          const sx = Math.max(left + 12, right - 20);
           context.strokeStyle = item.stroke;
           context.lineWidth = 1.75;
           context.beginPath();
@@ -278,27 +365,35 @@ class SmcPlaceholderPaneRenderer implements IPrimitivePaneRenderer {
           context.stroke();
         }
 
-        context.font = '600 10px "JetBrains Mono", monospace';
-        const textWidth = context.measureText(item.label).width;
-        const labelX = Math.max(6, Math.min(mediaSize.width - textWidth - 14, left + 6));
-        const labelY = Math.max(14, y - 4 - (labelSlotOffset % 2) * 2);
-        labelSlotOffset += 1;
+        if (this.#showLabels) {
+          context.font = '600 10px "JetBrains Mono", monospace';
+          const textWidth = context.measureText(item.label).width;
+          const labelX = Math.max(6, Math.min(mediaSize.width - textWidth - 14, left + 6));
+          const labelY = resolveNonCollidingY(
+            labelX - 3,
+            Math.max(14, y - 4),
+            textWidth + 6,
+            12,
+            placedLabels,
+            mediaSize.height,
+          );
 
-        context.fillStyle = theme.surface;
-        context.fillRect(labelX - 3, labelY - 10, textWidth + 6, 12);
-        context.fillStyle = item.stroke;
-        context.fillText(item.label, labelX, labelY);
+          context.fillStyle = theme.surface;
+          context.fillRect(labelX - 3, labelY - 10, textWidth + 6, 12);
+          context.fillStyle = item.stroke;
+          context.fillText(item.label, labelX, labelY);
+        }
         context.restore();
       }
     });
   }
 }
 
-class SmcPlaceholderPaneView implements IPrimitivePaneView {
-  readonly #renderer = new SmcPlaceholderPaneRenderer();
+class SmcOverlayPaneView implements IPrimitivePaneView {
+  readonly #renderer = new SmcOverlayPaneRenderer();
 
-  update(items: readonly ComputedItem[], theme: ChartTheme): void {
-    this.#renderer.update(items, theme);
+  update(items: readonly ComputedItem[], theme: ChartTheme, showLabels: boolean): void {
+    this.#renderer.update(items, theme, showLabels);
   }
 
   zOrder(): 'bottom' {
@@ -310,13 +405,14 @@ class SmcPlaceholderPaneView implements IPrimitivePaneView {
   }
 }
 
-export class SmcPlaceholderPrimitive implements ISeriesPrimitive<Time> {
+export class SmcOverlayPrimitive implements ISeriesPrimitive<Time> {
   #chart: IChartApiBase<Time> | null = null;
   #series: ISeriesApi<'Candlestick', Time> | null = null;
   #requestUpdate: (() => void) | null = null;
-  #overlays: readonly PlaceholderSmcOverlay[] = [];
+  #overlays: readonly SmcChartOverlay[] = [];
+  #candles: readonly Candle[] = [];
   #theme: ChartTheme;
-  readonly #paneView = new SmcPlaceholderPaneView();
+  readonly #paneView = new SmcOverlayPaneView();
   readonly #paneViews: readonly IPrimitivePaneView[];
 
   constructor(initialTheme: ChartTheme) {
@@ -337,31 +433,46 @@ export class SmcPlaceholderPrimitive implements ISeriesPrimitive<Time> {
     this.#requestUpdate = null;
   }
 
-  setOverlaysAndTheme(overlays: readonly PlaceholderSmcOverlay[], theme: ChartTheme): void {
+  setOverlaysAndTheme(
+    overlays: readonly SmcChartOverlay[],
+    theme: ChartTheme,
+    candles: readonly Candle[],
+  ): void {
     this.#overlays = overlays;
     this.#theme = theme;
+    this.#candles = candles;
     this.updateAllViews();
     this.#requestUpdate?.();
   }
 
   updateAllViews(): void {
-    if (!this.#chart || !this.#series) {
-      this.#paneView.update([], this.#theme);
+    if (!this.#chart || !this.#series || this.#candles.length === 0) {
+      this.#paneView.update([], this.#theme, true);
       return;
     }
 
     const timeScale = this.#chart.timeScale();
+    const visibleRange = timeScale.getVisibleLogicalRange();
+    const visibleBars = visibleRange ? visibleRange.to - visibleRange.from : this.#candles.length;
+    const showLabels = visibleBars <= 260;
+
     const computed: ComputedItem[] = [];
 
     for (const overlay of this.#overlays) {
-      const x1 = timeScale.timeToCoordinate(toChartTime(overlay.startUtcMs));
-      const x2 = timeScale.timeToCoordinate(toChartTime(overlay.endUtcMs));
+      const startTime = findNearestBarTimeUtc(this.#candles, overlay.startUtcMs);
+      const endTime = findNearestBarTimeUtc(this.#candles, overlay.endUtcMs);
+      if (startTime === null || endTime === null) {
+        continue;
+      }
+
+      const x1 = timeScale.timeToCoordinate(toChartTime(startTime));
+      const x2 = timeScale.timeToCoordinate(toChartTime(endTime));
       if (x1 === null && x2 === null) {
         continue;
       }
 
       const resolvedX1 = x1 ?? 0;
-      const resolvedX2 = x2 ?? resolvedX1 + 80;
+      const resolvedX2 = x2 ?? resolvedX1 + 60;
       const colors = resolveStyleColors(overlay.style, this.#theme);
       const alpha = getStatusAlpha(overlay.status);
 
@@ -371,7 +482,6 @@ export class SmcPlaceholderPrimitive implements ISeriesPrimitive<Time> {
           x1: resolvedX1,
           x2: resolvedX2,
           fill: colors.fill,
-          hatchColor: this.#theme.overlays.placeholderStroke,
           label: overlay.label,
           alpha,
         });
@@ -392,7 +502,9 @@ export class SmcPlaceholderPrimitive implements ISeriesPrimitive<Time> {
           y2,
           stroke: colors.stroke,
           fill: colors.fill,
-          hatchColor: this.#theme.overlays.placeholderStroke,
+          hatchColor: colors.stroke,
+          hatched: overlay.hatched === true,
+          lineWidth: colors.lineWidth,
           label: overlay.label,
           alpha,
           strikethrough: overlay.status === 'invalidated',
@@ -420,7 +532,7 @@ export class SmcPlaceholderPrimitive implements ISeriesPrimitive<Time> {
       }
     }
 
-    this.#paneView.update(computed, this.#theme);
+    this.#paneView.update(computed, this.#theme, showLabels);
   }
 
   paneViews(): readonly IPrimitivePaneView[] {

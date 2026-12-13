@@ -8,7 +8,7 @@ async function assertZeroAxeViolations(page: Page, label: string) {
   expect(results.violations, `WCAG 2.2 AA violations in ${label}`).toEqual([]);
 }
 
-test.describe('LIQORA Slice 1D Chart Workspace, Watchlist, SMC Placeholders & Honest AI Panel E2E', () => {
+test.describe('LIQORA Slice 3C Chart Workspace, Deterministic Overlays & Honest AI Panel E2E', () => {
   test.beforeEach(async ({ page }) => {
     await page.request.put('/api/v1/settings/ui', {
       data: {
@@ -76,7 +76,13 @@ test.describe('LIQORA Slice 1D Chart Workspace, Watchlist, SMC Placeholders & Ho
       await page.keyboard.press('1');
       await expect(page.getByTestId('tf-btn-15m')).toHaveAttribute('aria-pressed', 'true');
 
-      // Verify all 7 SMC placeholder overlay toggles + Hide All (O) + Active Only
+      // Verify all 7 deterministic SMC overlay toggles + Hide All (O) + Active Only
+      await expect(page.getByTestId('deterministic-smc-badge')).toHaveText('DETERMINISTIC SMC');
+      await expect(page.getByTestId('chart-overlay-summary')).toContainText(
+        'visible deterministic overlays',
+      );
+      expect(await page.locator('body').innerText()).not.toContain('PLACEHOLDER');
+
       for (const key of [
         'OB',
         'FVG',
@@ -112,11 +118,13 @@ test.describe('LIQORA Slice 1D Chart Workspace, Watchlist, SMC Placeholders & Ho
         'true',
       );
 
-      // Honest AI Analysis side panel checks
+      // Honest AI Analysis side panel checks (`DETERMINISTIC_ONLY` / `Planned — Phase 4`)
       const aiPanel = page.getByTestId('ai-analysis-panel');
       await expect(aiPanel).toBeVisible();
+      await expect(aiPanel).toContainText('DETERMINISTIC_ONLY');
       await expect(aiPanel).toContainText('Planned — Phase 4');
-      await expect(aiPanel).toContainText('MOCK DATA — sample values');
+      await expect(aiPanel).toContainText('of 6 confirmed');
+      await expect(aiPanel).toContainText('MOCK DATA — deterministic SMC analysis');
       await expect(page.getByTestId('ai-caveat-footer')).toContainText(
         'Analysis only — not financial advice. No outcome is guaranteed.',
       );

@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent } from 'react';
 import { ChevronDown, ChevronUp, ShieldAlert } from 'lucide-react';
 import { useAppState } from '../state/AppStateContext.js';
 import { AnalysisPanel } from './AnalysisPanel.js';
+import { formatGradeDisplay } from './SignalPresentation.js';
 import { WatchlistRail } from './WatchlistRail.js';
 
 export type MobileSheetSnap = 'peek' | 'half' | 'full';
@@ -14,7 +15,7 @@ const SNAP_CLASSES: Record<MobileSheetSnap, string> = {
 };
 
 export function BottomSheet() {
-  const { zenMode, activeSymbol, activeTimeframe } = useAppState();
+  const { zenMode, activeSymbol, activeTimeframe, analysisSnapshot } = useAppState();
   const [snap, setSnap] = useState<MobileSheetSnap>('peek');
   const [activeTab, setActiveTab] = useState<MobileSheetTab>('analysis');
   const dragStartYRef = useRef<number | null>(null);
@@ -22,6 +23,11 @@ export function BottomSheet() {
   if (zenMode) {
     return null;
   }
+
+  const activeSignal = analysisSnapshot?.activeSignal ?? null;
+  const peekSummary = activeSignal
+    ? `${activeSignal.direction} · Grade: ${formatGradeDisplay(activeSignal.grade)} · R:R ${activeSignal.rrRatio.toFixed(2)}`
+    : `NO SETUP · Grade: Skip · ${analysisSnapshot?.ltfBias ?? 'NEUTRAL'}`;
 
   const cycleSnap = () => {
     setSnap((prev) => (prev === 'peek' ? 'half' : prev === 'half' ? 'full' : 'peek'));
@@ -67,13 +73,16 @@ export function BottomSheet() {
             <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-text-primary">
               <span>{activeSymbol}</span>
               <span className="tabular-nums text-text-secondary">{activeTimeframe}</span>
-              <span className="rounded border border-border-strong bg-bg-base px-1.5 py-0.5 text-[10px] text-neutral-text">
-                NO SETUP · P4
+              <span
+                className="tabular-nums rounded border border-border-strong bg-bg-base px-1.5 py-0.5 text-[10px] text-text-primary"
+                data-testid="mobile-sheet-peek-summary"
+              >
+                {peekSummary}
               </span>
             </div>
             <div className="mt-0.5 flex items-center gap-1 text-[11px] text-text-secondary">
               <ShieldAlert className="h-3 w-3 shrink-0 text-warn-text" aria-hidden="true" />
-              <span className="truncate">Phase 1 Placeholder · Not financial advice</span>
+              <span className="truncate">Deterministic SMC · P4 AI · Not financial advice</span>
             </div>
           </div>
 

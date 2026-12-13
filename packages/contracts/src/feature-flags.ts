@@ -24,8 +24,8 @@ export const FEATURE_FLAGS = {
   },
   DETERMINISTIC_SMC_ENGINE: {
     phase: 3,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 3',
+    enabled: true,
+    plannedLabel: 'Phase 3',
     description: 'Real OB/FVG/Liquidity/BOS/CHOCH/Killzones + Signal Details',
   },
   AI_EXPLANATIONS: {

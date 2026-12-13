@@ -1,8 +1,5 @@
 export { ChartCanvas, type ChartCanvasProps } from './ChartCanvas.js';
-export {
-  buildPlaceholderOverlays,
-  filterVisiblePlaceholderOverlays,
-} from './placeholder-overlays.js';
+export { buildDeterministicOverlays, filterVisibleSmcOverlays } from './smc-overlays.js';
 export {
   DEFAULT_OVERLAY_VISIBILITY,
   OVERLAY_LAYER_KEYS,
@@ -12,7 +9,7 @@ export {
   type OverlayLayerKey,
   type OverlayLayerMeta,
   type OverlayVisibilityState,
-  type PlaceholderOverlayStatus,
-  type PlaceholderOverlayStyle,
-  type PlaceholderSmcOverlay,
+  type SmcChartOverlay,
+  type SmcOverlayStatus,
+  type SmcOverlayStyle,
 } from './types.js';

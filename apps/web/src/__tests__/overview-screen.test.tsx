@@ -319,6 +319,40 @@ describe('LIQORA Slice 2B Overview Screen & Mixed Provenance Badges', () => {
           candles: buildCandles(symbol, tf),
         });
       }
+      if (url.startsWith('/api/v1/analysis/latest')) {
+        const parsed = new URL(url, 'http://127.0.0.1');
+        const symbol = parsed.searchParams.get('symbol') ?? 'BTCUSDT';
+        const tf = (parsed.searchParams.get('tf') ?? '15m') as Timeframe;
+        return okJson({
+          symbol,
+          tf,
+          provenance: status.feeds[symbol]!,
+          strategyVersionId: '01J00000000000000000000001',
+          evaluationNowUtc: Date.UTC(2026, 11, 13, 12, 0, 0),
+          inputHash: 'a'.repeat(64),
+          explanationMode: 'DETERMINISTIC_ONLY',
+          atrLatest: '100.00',
+          ltfBias: 'BULLISH',
+          mtfConfluence: {
+            htfBias: {
+              overallBias: 'BULLISH',
+              byTimeframe: { '1D': 'BULLISH', '4h': 'BULLISH', '1h': 'BULLISH' },
+              confirmedCount: 3,
+            },
+            ltfBias: 'BULLISH',
+            alignment: 'ALIGNED_BULLISH',
+            alignedTimeframes: ['1D', '4h', '1h'],
+            conflictingTimeframes: [],
+            htfStructureCount: 2,
+            htfPoiCount: 1,
+            confluenceScore: 100,
+          },
+          overlays: [],
+          activeSignal: null,
+          grades: [],
+          referenceLevels: [],
+        });
+      }
       throw new Error(`Unexpected fetch: ${url}`);
     });
 

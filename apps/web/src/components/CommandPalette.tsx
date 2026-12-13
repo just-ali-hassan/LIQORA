@@ -136,8 +136,8 @@ export function CommandPalette() {
         id: 'overlays-hide-all',
         group: 'Preferences',
         label: overlayVisibility.hideAll
-          ? 'Show All SMC/ICT Placeholder Overlays'
-          : 'Hide All SMC/ICT Placeholder Overlays',
+          ? 'Show All SMC/ICT Overlays'
+          : 'Hide All SMC/ICT Overlays',
         keywords: 'overlay layers smc ict hide show O',
         badge: 'O',
         run: () => {

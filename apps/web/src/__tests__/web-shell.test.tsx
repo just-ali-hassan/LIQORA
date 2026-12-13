@@ -124,8 +124,8 @@ describe('LIQORA Slice 1C Web Shell', () => {
     expect(screen.getByTestId('overview-screen')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('nav-rail-signals'));
-    expect(screen.getByTestId('placeholder-screen-signals')).toBeInTheDocument();
-    expect(screen.getByTestId('planned-badge-signals')).toHaveTextContent('Planned — Phase 3');
+    expect(screen.getByTestId('signal-details-screen')).toBeInTheDocument();
+    expect(screen.getByTestId('signals-phase-badge')).toHaveTextContent('Phase 3');
 
     await user.click(screen.getByTestId('nav-rail-execution'));
     expect(screen.getByTestId('placeholder-screen-execution')).toBeInTheDocument();

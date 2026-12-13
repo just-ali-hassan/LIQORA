@@ -49,6 +49,12 @@ export const DisplayTimezoneSchema = z.enum(['America/New_York', 'Asia/Karachi',
 export type DisplayTimezone = z.infer<typeof DisplayTimezoneSchema>;
 
 /**
+ * Overlay lifecycle status for chart rendering (`DESIGN.md §3.4`).
+ */
+export const ChartOverlayStatusSchema = z.enum(['ACTIVE', 'MITIGATED', 'INVALIDATED']);
+export type ChartOverlayStatus = z.infer<typeof ChartOverlayStatusSchema>;
+
+/**
  * Deterministic Virtual Clock contract injected into time-sensitive subsystems.
  */
 export interface Clock {

@@ -27,15 +27,15 @@ import {
   formatTimestampInTimezone,
 } from '../lib/timezone.js';
 import { buildChartTheme, resolveThemeTokens } from '../theme/tokens.js';
-import { SmcPlaceholderPrimitive } from './smc-placeholder-primitive.js';
-import type { CrosshairReadout, PlaceholderSmcOverlay } from './types.js';
+import { SmcOverlayPrimitive } from './smc-overlay-primitive.js';
+import type { CrosshairReadout, SmcChartOverlay } from './types.js';
 
 export interface ChartCanvasProps {
   readonly symbol: string;
   readonly tf: Timeframe;
   readonly candles: readonly Candle[];
   readonly provenance: DataProvenance;
-  readonly overlays: readonly PlaceholderSmcOverlay[];
+  readonly overlays: readonly SmcChartOverlay[];
   readonly theme: UiTheme;
   readonly colorBlindMode: boolean;
   readonly timezone: DisplayTimezone;
@@ -115,7 +115,7 @@ export function ChartCanvas({
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick', Time> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram', Time> | null>(null);
-  const primitiveRef = useRef<SmcPlaceholderPrimitive | null>(null);
+  const primitiveRef = useRef<SmcOverlayPrimitive | null>(null);
   const candlesByTimeRef = useRef<Map<number, Candle>>(new Map());
   const prevSeriesKeyRef = useRef<string>('');
   const prevCountRef = useRef<number>(0);
@@ -183,7 +183,7 @@ export function ChartCanvas({
       scaleMargins: { top: 0.82, bottom: 0 },
     });
 
-    const primitive = new SmcPlaceholderPrimitive(chartTheme);
+    const primitive = new SmcOverlayPrimitive(chartTheme);
     candleSeries.attachPrimitive(primitive);
 
     chartRef.current = chart;
@@ -384,14 +384,14 @@ export function ChartCanvas({
     prevFirstTimeRef.current = firstTime;
   }, [candles, colorBlindMode, symbol, tf, theme, tokens.accentTeal, tokens.neutralState]);
 
-  // Sync placeholder SMC/ICT primitive overlays
+  // Sync deterministic SMC/ICT primitive overlays
   useEffect(() => {
     const primitive = primitiveRef.current;
     if (!primitive) {
       return;
     }
-    primitive.setOverlaysAndTheme(overlays, chartTheme);
-  }, [chartTheme, overlays]);
+    primitive.setOverlaysAndTheme(overlays, chartTheme, candles);
+  }, [candles, chartTheme, overlays]);
 
   const isStale = provenance.feedState === 'STALE';
   const isClosed = provenance.feedState === 'MARKET_CLOSED';

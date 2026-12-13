@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { DecimalStringSchema, TimeframeSchema, UlidSchema, UtcMsSchema } from './common.js';
+import {
+  ChartOverlayStatusSchema,
+  DecimalStringSchema,
+  TimeframeSchema,
+  UlidSchema,
+  UtcMsSchema,
+} from './common.js';
 import { DataProvenanceSchema } from './provenance.js';
 
 /**
@@ -239,6 +245,7 @@ export const AnalysisOverlaySchema = z.object({
   kind: z.enum(['OB', 'FVG', 'LIQUIDITY', 'BOS', 'CHOCH', 'POI', 'ENTRY_SL_TP', 'KILLZONE']),
   label: z.string().min(1),
   isPlaceholder: z.boolean(),
+  status: ChartOverlayStatusSchema.optional(),
   startUtcMs: UtcMsSchema,
   endUtcMs: UtcMsSchema.optional(),
   highPrice: DecimalStringSchema.optional(),

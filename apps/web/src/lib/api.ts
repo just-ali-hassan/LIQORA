@@ -1,4 +1,5 @@
 import {
+  AnalysisSnapshotPayloadSchema,
   ApiErrorResponseSchema,
   MarketCandlesResponseSchema,
   MarketProviderInfoSchema,
@@ -6,17 +7,25 @@ import {
   SafetyStateResponseSchema,
   SettingRecordSchema,
   SettingsBundleResponseSchema,
+  SignalRecordSchema,
+  SignalsListResponseSchema,
+  StrategySummarySchema,
   SystemHealthSchema,
   SystemStatusSchema,
   WatchlistItemSchema,
   apiSuccessSchema,
   z,
+  type AnalysisSnapshotPayload,
+  type DataProvenance,
   type MarketCandlesResponse,
   type MarketProviderInfo,
   type MarketSnapshot,
   type SafetyStateResponse,
   type SettingRecord,
   type SettingsBundleResponse,
+  type SetupGrade,
+  type SignalRecord,
+  type StrategySummary,
   type SystemHealth,
   type SystemStatus,
   type Timeframe,
@@ -36,11 +45,11 @@ export class ApiClientError extends Error {
   }
 }
 
-async function requestJson<TData>(
+async function requestJsonWithMeta<TData>(
   path: string,
   schema: z.ZodType<TData>,
   init?: RequestInit,
-): Promise<TData> {
+): Promise<{ data: TData; nextCursor: string | null }> {
   const headers = new Headers(init?.headers);
   if (init?.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -71,7 +80,19 @@ async function requestJson<TData>(
   }
 
   const parsedOk = apiSuccessSchema(schema).parse(payload);
-  return parsedOk.data;
+  return {
+    data: parsedOk.data,
+    nextCursor: parsedOk.meta.nextCursor ?? null,
+  };
+}
+
+async function requestJson<TData>(
+  path: string,
+  schema: z.ZodType<TData>,
+  init?: RequestInit,
+): Promise<TData> {
+  const res = await requestJsonWithMeta(path, schema, init);
+  return res.data;
 }
 
 export function fetchSystemStatus(): Promise<SystemStatus> {
@@ -147,4 +168,70 @@ export function fetchMarketSnapshot(symbol: string, tf: Timeframe): Promise<Mark
     tf,
   });
   return requestJson(`/api/v1/snapshots/market?${params.toString()}`, MarketSnapshotSchema);
+}
+
+export function fetchAnalysisLatest(
+  symbol: string,
+  tf: Timeframe,
+): Promise<AnalysisSnapshotPayload> {
+  const params = new URLSearchParams({
+    symbol: symbol.toUpperCase(),
+    tf,
+  });
+  return requestJson(`/api/v1/analysis/latest?${params.toString()}`, AnalysisSnapshotPayloadSchema);
+}
+
+export interface FetchSignalsParams {
+  readonly cursor?: string;
+  readonly limit?: number;
+  readonly symbol?: string;
+  readonly tf?: Timeframe;
+  readonly grade?: SetupGrade;
+  readonly includeSkip?: boolean;
+}
+
+export interface SignalsListPage {
+  readonly items: SignalRecord[];
+  readonly provenance: DataProvenance | null;
+  readonly nextCursor: string | null;
+}
+
+export async function fetchSignalsList(query: FetchSignalsParams = {}): Promise<SignalsListPage> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.symbol !== undefined) {
+    params.set('symbol', query.symbol.toUpperCase());
+  }
+  if (query.tf !== undefined) {
+    params.set('tf', query.tf);
+  }
+  if (query.grade !== undefined) {
+    params.set('grade', query.grade);
+  }
+  if (query.includeSkip !== undefined) {
+    params.set('includeSkip', query.includeSkip ? 'true' : 'false');
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/signals?${qs}` : '/api/v1/signals',
+    SignalsListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    provenance: res.data.provenance,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function fetchSignalById(id: string): Promise<SignalRecord> {
+  return requestJson(`/api/v1/signals/${encodeURIComponent(id)}`, SignalRecordSchema);
+}
+
+export function fetchStrategies(): Promise<StrategySummary[]> {
+  return requestJson('/api/v1/strategies', z.array(StrategySummarySchema));
 }

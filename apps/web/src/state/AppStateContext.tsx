@@ -15,13 +15,18 @@ import {
   SafetyStateResponseSchema,
   UiSettingsSchema,
   WatchdogStatusSchema,
+  WsOverlaysDeltaSchema,
+  WsSignalsDeltaSchema,
   z,
+  type AnalysisSnapshotPayload,
   type Candle,
   type DataProvenance,
   type DisplayTimezone,
   type MarketProviderInfo,
   type SafetyStateResponse,
   type SettingsBundleResponse,
+  type SetupGrade,
+  type SignalRecord,
   type SystemHealth,
   type SystemStatus,
   type Timeframe,
@@ -38,11 +43,13 @@ import {
   ApiClientError,
   disarmEmergencyStop,
   engageEmergencyStop,
+  fetchAnalysisLatest,
   fetchMarketCandles,
   fetchMarketProviders,
   fetchMarketSnapshot,
   fetchSafetyState,
   fetchSettings,
+  fetchSignalsList,
   fetchSystemHealth,
   fetchSystemStatus,
   fetchWatchlist,
@@ -80,6 +87,23 @@ export interface AppStateContextValue {
   readonly candles: readonly Candle[];
   readonly candlesLoading: boolean;
   readonly candlesError: string | null;
+  readonly analysisSnapshot: AnalysisSnapshotPayload | null;
+  readonly analysisLoading: boolean;
+  readonly analysisError: string | null;
+  readonly signals: readonly SignalRecord[];
+  readonly signalsProvenance: DataProvenance | null;
+  readonly signalsLoading: boolean;
+  readonly signalsError: string | null;
+  readonly selectedSignalId: string | null;
+  readonly setSelectedSignalId: (id: string | null) => void;
+  readonly refreshSignals: (opts?: {
+    symbol?: string;
+    tf?: Timeframe;
+    grade?: SetupGrade;
+    includeSkip?: boolean;
+  }) => Promise<void>;
+  readonly analyzeSymbolTimeframe: (symbol?: string, tf?: Timeframe) => Promise<void>;
+  readonly openSignalOnChart: (signal: Pick<SignalRecord, 'id' | 'symbol' | 'tf'>) => void;
   readonly isResyncing: boolean;
   readonly refreshChartData: () => Promise<void>;
   readonly overlayVisibility: OverlayVisibilityState;
@@ -233,6 +257,14 @@ function upsertCandleSeries(existing: readonly Candle[], incoming: Candle): Cand
   return [...existing, incoming].sort((a, b) => a.openTimeUtcMs - b.openTimeUtcMs);
 }
 
+function upsertSignalList(
+  existing: readonly SignalRecord[],
+  incoming: SignalRecord,
+): SignalRecord[] {
+  const without = existing.filter((item) => item.id !== incoming.id);
+  return [incoming, ...without].slice(0, 100);
+}
+
 const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export interface AppStateProviderProps {
@@ -244,6 +276,8 @@ export interface AppStateProviderProps {
   readonly initialMarketProviders?: readonly MarketProviderInfo[];
   readonly initialWatchlist?: readonly WatchlistItem[];
   readonly initialSafetyState?: SafetyStateResponse | null;
+  readonly initialAnalysisSnapshot?: AnalysisSnapshotPayload | null;
+  readonly initialSignals?: readonly SignalRecord[];
 }
 
 export function AppStateProvider({
@@ -255,6 +289,8 @@ export function AppStateProvider({
   initialMarketProviders = [],
   initialWatchlist = [],
   initialSafetyState = null,
+  initialAnalysisSnapshot = null,
+  initialSignals = [],
 }: AppStateProviderProps) {
   const [activeScreen, setActiveScreen] = useState<ScreenId>(() => {
     if (initialScreen) {
@@ -285,6 +321,20 @@ export function AppStateProvider({
   const [candles, setCandles] = useState<readonly Candle[]>([]);
   const [candlesLoading, setCandlesLoading] = useState<boolean>(!disableNetworkBootstrap);
   const [candlesError, setCandlesError] = useState<string | null>(null);
+  const [analysisSnapshot, setAnalysisSnapshot] = useState<AnalysisSnapshotPayload | null>(
+    initialAnalysisSnapshot,
+  );
+  const [analysisLoading, setAnalysisLoading] = useState<boolean>(!disableNetworkBootstrap);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [signals, setSignals] = useState<readonly SignalRecord[]>(initialSignals);
+  const [signalsProvenance, setSignalsProvenance] = useState<DataProvenance | null>(
+    initialSignals[0]?.provenance ?? null,
+  );
+  const [signalsLoading, setSignalsLoading] = useState<boolean>(false);
+  const [signalsError, setSignalsError] = useState<string | null>(null);
+  const [selectedSignalId, setSelectedSignalId] = useState<string | null>(
+    initialSignals[0]?.id ?? null,
+  );
   const [isResyncing, setIsResyncing] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [backendError, setBackendError] = useState<string | null>(null);
@@ -446,15 +496,24 @@ export function AppStateProvider({
         setCandlesLoading(true);
         setCandlesError(null);
       }
+      setAnalysisLoading(true);
+      setAnalysisError(null);
 
       try {
         if (useSnapshot) {
-          const snap = await fetchMarketSnapshot(symbol, tf);
+          const [snap, analysis] = await Promise.all([
+            fetchMarketSnapshot(symbol, tf),
+            fetchAnalysisLatest(symbol, tf).catch(() => null),
+          ]);
           if (fetchId !== chartFetchSeqRef.current) {
             return;
           }
           setCandles(snap.candles);
           setCandlesError(null);
+          if (analysis) {
+            setAnalysisSnapshot(analysis);
+            setAnalysisError(null);
+          }
           setSystemStatus((prev) =>
             prev
               ? {
@@ -467,23 +526,48 @@ export function AppStateProvider({
               : prev,
           );
         } else {
-          const res = await fetchMarketCandles(symbol, tf, 500);
+          const [res, analysisResult] = await Promise.allSettled([
+            fetchMarketCandles(symbol, tf, 500),
+            fetchAnalysisLatest(symbol, tf),
+          ]);
           if (fetchId !== chartFetchSeqRef.current) {
             return;
           }
-          setCandles(res.candles);
-          setCandlesError(null);
-          setSystemStatus((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  feeds: {
-                    ...prev.feeds,
-                    [res.symbol]: res.provenance,
-                  },
-                }
-              : prev,
-          );
+          if (res.status === 'fulfilled') {
+            setCandles(res.value.candles);
+            setCandlesError(null);
+            setSystemStatus((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    feeds: {
+                      ...prev.feeds,
+                      [res.value.symbol]: res.value.provenance,
+                    },
+                  }
+                : prev,
+            );
+          } else {
+            const message =
+              res.reason instanceof Error
+                ? res.reason.message
+                : `Failed to load ${symbol} (${tf}) candles.`;
+            setCandlesError(message);
+          }
+
+          if (analysisResult.status === 'fulfilled') {
+            setAnalysisSnapshot(analysisResult.value);
+            setAnalysisError(null);
+            if (analysisResult.value.activeSignal) {
+              setSignals((prev) => upsertSignalList(prev, analysisResult.value.activeSignal!));
+            }
+          } else {
+            const msg =
+              analysisResult.reason instanceof Error
+                ? analysisResult.reason.message
+                : `Failed to load deterministic analysis for ${symbol} (${tf}).`;
+            setAnalysisError(msg);
+          }
         }
       } catch (error) {
         if (fetchId !== chartFetchSeqRef.current) {
@@ -495,11 +579,88 @@ export function AppStateProvider({
       } finally {
         if (fetchId === chartFetchSeqRef.current) {
           setCandlesLoading(false);
+          setAnalysisLoading(false);
           setIsResyncing(false);
         }
       }
     },
     [disableNetworkBootstrap],
+  );
+
+  const refreshSignals = useCallback(
+    async (opts?: {
+      symbol?: string;
+      tf?: Timeframe;
+      grade?: SetupGrade;
+      includeSkip?: boolean;
+    }) => {
+      if (disableNetworkBootstrap) {
+        return;
+      }
+      setSignalsLoading(true);
+      setSignalsError(null);
+      try {
+        const res = await fetchSignalsList({
+          limit: 50,
+          includeSkip: opts?.includeSkip ?? true,
+          ...(opts?.symbol ? { symbol: opts.symbol } : {}),
+          ...(opts?.tf ? { tf: opts.tf } : {}),
+          ...(opts?.grade ? { grade: opts.grade } : {}),
+        });
+        setSignals(res.items);
+        setSignalsProvenance(res.provenance);
+        setSelectedSignalId((prev) => {
+          if (prev && res.items.some((item) => item.id === prev)) {
+            return prev;
+          }
+          return res.items[0]?.id ?? null;
+        });
+      } catch (error) {
+        setSignalsError(
+          error instanceof Error ? error.message : 'Failed to load deterministic signals.',
+        );
+      } finally {
+        setSignalsLoading(false);
+      }
+    },
+    [disableNetworkBootstrap],
+  );
+
+  const analyzeSymbolTimeframe = useCallback(
+    async (symbol = activeSymbol, tf = activeTimeframe) => {
+      if (disableNetworkBootstrap) {
+        return;
+      }
+      setAnalysisLoading(true);
+      setAnalysisError(null);
+      try {
+        const snap = await fetchAnalysisLatest(symbol, tf);
+        if (
+          symbol.toUpperCase() === activeViewRef.current.symbol &&
+          tf === activeViewRef.current.tf
+        ) {
+          setAnalysisSnapshot(snap);
+        }
+        await refreshSignals();
+      } catch (error) {
+        setAnalysisError(
+          error instanceof Error ? error.message : `Analysis unavailable for ${symbol} (${tf}).`,
+        );
+      } finally {
+        setAnalysisLoading(false);
+      }
+    },
+    [activeSymbol, activeTimeframe, disableNetworkBootstrap, refreshSignals],
+  );
+
+  const openSignalOnChart = useCallback(
+    (signal: Pick<SignalRecord, 'id' | 'symbol' | 'tf'>) => {
+      setSelectedSignalId(signal.id);
+      setActiveSymbolState(signal.symbol.toUpperCase());
+      setActiveTimeframe(signal.tf);
+      setScreen('chart');
+    },
+    [setScreen],
   );
 
   const refreshChartData = useCallback(async () => {
@@ -630,6 +791,24 @@ export function AppStateProvider({
                 return updatedProv ? { ...item, provenance: updatedProv } : item;
               }),
             );
+            const activeProv = feeds[activeViewRef.current.symbol];
+            if (activeProv) {
+              setAnalysisSnapshot((prev) =>
+                prev && prev.symbol === activeViewRef.current.symbol
+                  ? {
+                      ...prev,
+                      provenance: activeProv,
+                      ...(activeProv.feedState !== 'HEALTHY' ? { activeSignal: null } : {}),
+                    }
+                  : prev,
+              );
+              setSignals((prev) =>
+                prev.map((sig) => {
+                  const sigProv = feeds[sig.symbol];
+                  return sigProv ? { ...sig, provenance: sigProv } : sig;
+                }),
+              );
+            }
           }
           if (parsed.data.status) {
             setSystemHealth((prev) => (prev ? { ...prev, status: parsed.data.status! } : prev));
@@ -637,6 +816,65 @@ export function AppStateProvider({
           if (activeScreenRef.current === 'overview') {
             void refreshDiagnostics();
           }
+        }
+        return;
+      }
+
+      if (frame.topic.startsWith('overlays:')) {
+        const [, topicSymbol, topicTf] = frame.topic.split(':');
+        const current = activeViewRef.current;
+        if (topicSymbol !== current.symbol || topicTf !== current.tf) {
+          return;
+        }
+        const parsed = WsOverlaysDeltaSchema.safeParse(frame.data);
+        if (!parsed.success) {
+          return;
+        }
+        const delta = parsed.data;
+        setAnalysisSnapshot((prev) => ({
+          ...(prev?.id ? { id: prev.id } : {}),
+          symbol: delta.symbol,
+          tf: delta.tf,
+          provenance: delta.provenance,
+          strategyVersionId:
+            prev?.strategyVersionId ??
+            delta.activeSignal?.strategyVersionId ??
+            '01J00000000000000000000001',
+          evaluationNowUtc: delta.evaluationNowUtc,
+          inputHash: delta.inputHash,
+          explanationMode: delta.explanationMode,
+          atrLatest: prev?.atrLatest ?? null,
+          ltfBias: delta.ltfBias,
+          mtfConfluence: delta.mtfConfluence,
+          overlays: delta.overlays,
+          activeSignal: delta.activeSignal,
+          grades: delta.activeSignal ? [delta.activeSignal.grade] : (prev?.grades ?? []),
+          referenceLevels: prev?.referenceLevels ?? [],
+        }));
+        setAnalysisError(null);
+        return;
+      }
+
+      if (frame.topic === 'signals') {
+        const parsed = WsSignalsDeltaSchema.safeParse(frame.data);
+        if (!parsed.success) {
+          return;
+        }
+        const incoming = parsed.data.signal;
+        setSignals((prev) => upsertSignalList(prev, incoming));
+        setSignalsProvenance(parsed.data.provenance);
+        const current = activeViewRef.current;
+        if (
+          incoming.symbol === current.symbol &&
+          incoming.tf === current.tf &&
+          incoming.grade !== 'SKIP' &&
+          (incoming.evidence.status === 'PENDING_ENTRY' || incoming.evidence.status === 'ACTIVE')
+        ) {
+          setAnalysisSnapshot((prev) =>
+            prev && prev.symbol === current.symbol && prev.tf === current.tf
+              ? { ...prev, activeSignal: incoming }
+              : prev,
+          );
         }
         return;
       }
@@ -693,11 +931,15 @@ export function AppStateProvider({
   }, [disableNetworkBootstrap, loadChartCandles, refreshBootstrap, refreshDiagnostics]);
 
   useEffect(() => {
-    if (disableNetworkBootstrap || activeScreen !== 'overview') {
+    if (disableNetworkBootstrap) {
       return;
     }
-    void refreshDiagnostics();
-  }, [activeScreen, disableNetworkBootstrap, refreshDiagnostics]);
+    if (activeScreen === 'overview') {
+      void refreshDiagnostics();
+    } else if (activeScreen === 'signals') {
+      void refreshSignals();
+    }
+  }, [activeScreen, disableNetworkBootstrap, refreshDiagnostics, refreshSignals]);
 
   const updateUi = useCallback(
     async (patch: Partial<UiSettings>) => {
@@ -914,6 +1156,18 @@ export function AppStateProvider({
       candles,
       candlesLoading,
       candlesError,
+      analysisSnapshot,
+      analysisLoading,
+      analysisError,
+      signals,
+      signalsProvenance,
+      signalsLoading,
+      signalsError,
+      selectedSignalId,
+      setSelectedSignalId,
+      refreshSignals,
+      analyzeSymbolTimeframe,
+      openSignalOnChart,
       isResyncing,
       refreshChartData,
       overlayVisibility,
@@ -950,6 +1204,10 @@ export function AppStateProvider({
       activeScreen,
       activeSymbol,
       activeTimeframe,
+      analysisError,
+      analysisLoading,
+      analysisSnapshot,
+      analyzeSymbolTimeframe,
       backendError,
       candles,
       candlesError,
@@ -964,16 +1222,23 @@ export function AppStateProvider({
       mobileStatusSheetOpen,
       moreSheetOpen,
       nowUtcMs,
+      openSignalOnChart,
       overlayVisibility,
       pushToast,
       refreshBootstrap,
       refreshChartData,
       refreshDiagnostics,
+      refreshSignals,
       safetyState,
+      selectedSignalId,
       setActiveSymbol,
       setScreen,
       settingsBundle,
       shortcutHelpOpen,
+      signals,
+      signalsError,
+      signalsLoading,
+      signalsProvenance,
       submitDisarm,
       systemHealth,
       systemStatus,

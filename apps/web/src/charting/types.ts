@@ -50,15 +50,16 @@ export const DEFAULT_OVERLAY_VISIBILITY: OverlayVisibilityState = {
   showVolume: true,
 };
 
-export type PlaceholderOverlayStatus = 'active' | 'mitigated' | 'invalidated';
+export type SmcOverlayStatus = 'active' | 'mitigated' | 'invalidated';
 
-export type PlaceholderOverlayStyle =
+export type SmcOverlayStyle =
   | 'zone_ob_bull'
   | 'zone_ob_bear'
   | 'zone_fvg_bull'
   | 'zone_fvg_bear'
   | 'zone_poi'
   | 'line_liquidity'
+  | 'line_reference'
   | 'line_bos'
   | 'line_choch'
   | 'line_entry'
@@ -67,21 +68,23 @@ export type PlaceholderOverlayStyle =
   | 'band_killzone_asian'
   | 'band_killzone_london'
   | 'band_killzone_ny_am'
+  | 'band_killzone_ny_pm'
   | 'band_killzone_silver';
 
-export interface PlaceholderSmcOverlay {
+export interface SmcChartOverlay {
   readonly id: string;
   readonly layer: OverlayLayerKey;
-  readonly style: PlaceholderOverlayStyle;
+  readonly style: SmcOverlayStyle;
   readonly label: string;
-  readonly isPlaceholder: true;
-  readonly status: PlaceholderOverlayStatus;
+  readonly isPlaceholder: false;
+  readonly status: SmcOverlayStatus;
   readonly startUtcMs: number;
   readonly endUtcMs: number;
   readonly highPrice?: number;
   readonly lowPrice?: number;
   readonly price?: number;
   readonly sweepMarker?: boolean;
+  readonly hatched?: boolean;
 }
 
 export interface CrosshairReadout {

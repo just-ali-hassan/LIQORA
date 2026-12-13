@@ -445,6 +445,51 @@ test.describe('LIQORA Slice 2B Overview Screen, Mixed Provenance & FeedHealth E2
         return route.fulfill({ json: envelope(baseData) });
       }
 
+      if (pathname === '/api/v1/analysis/latest') {
+        const symbol = (url.searchParams.get('symbol') ?? 'BTCUSDT').toUpperCase();
+        const tf = url.searchParams.get('tf') ?? '15m';
+        return route.fulfill({
+          json: envelope({
+            symbol,
+            tf,
+            provenance: feeds[symbol]!,
+            strategyVersionId: '01J00000000000000000000001',
+            evaluationNowUtc: nowUtcMs,
+            inputHash: 'a'.repeat(64),
+            explanationMode: 'DETERMINISTIC_ONLY',
+            atrLatest: '120.00',
+            ltfBias: 'BULLISH',
+            mtfConfluence: {
+              htfBias: {
+                overallBias: 'BULLISH',
+                byTimeframe: { '1D': 'BULLISH', '4h': 'BULLISH', '1h': 'BULLISH' },
+                confirmedCount: 3,
+              },
+              ltfBias: 'BULLISH',
+              alignment: 'ALIGNED_BULLISH',
+              alignedTimeframes: ['1D', '4h', '1h'],
+              conflictingTimeframes: [],
+              htfStructureCount: 2,
+              htfPoiCount: 1,
+              confluenceScore: 100,
+            },
+            overlays: [],
+            activeSignal: null,
+            grades: [],
+            referenceLevels: [],
+          }),
+        });
+      }
+
+      if (pathname === '/api/v1/signals') {
+        return route.fulfill({
+          json: envelope({
+            items: [],
+            provenance: feeds['BTCUSDT']!,
+          }),
+        });
+      }
+
       return route.fulfill({ json: envelope({}) });
     });
 
