@@ -185,12 +185,18 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
-| `GET /api/v1/strategies` | P3 | `no-store` | Lists named strategies and active `strategy_versions` metadata. |
-| `GET /api/v1/strategies/:id/versions` | P5 | `no-store` | Lists immutable versions (`paramsHash`, `paramsJson`, `ruleAstJson`). |
-| `POST /api/v1/strategies` | P5 | `no-store` | Creates strategy + version 1 after Zod AST validation (audited). |
-| `POST /api/v1/strategies/:id/versions` | P5 | `no-store` | Appends a new immutable version (existing versions never mutated). |
-| `PATCH /api/v1/strategies/:id` | P5 | `no-store` | Updates mutable name or `isEnabled` flag (audited). |
-| `POST /api/v1/strategies/translate` | P5 | `no-store` | Rate-limited (`10 / min`). Uses AI to draft explicit `paramsJson` + `ruleAstJson` for owner review—never auto-saves. |
+| `GET /api/v1/strategies` | P3/P5 | `no-store` | Lists named strategies and active `strategy_versions` metadata (optional `includeArchived=true`). |
+| `GET /api/v1/strategies/:id` | P5 | `no-store` | Returns strategy summary, immutable version history, and deterministic plain-English reverse-translation. |
+| `GET /api/v1/strategies/:id/versions` | P5 | `no-store` | Lists immutable versions (`paramsHash`, `strategyHash`, `params`, `ruleAst`). |
+| `POST /api/v1/strategies/validate` | P5 | `no-store` | Stateless dry-run validator executing Slice 5A closed-world Rule AST Zod & depth/bounds checks + reverse-translation summary. |
+| `POST /api/v1/strategies` | P5 | `no-store` | Creates disabled custom strategy (`isEnabled: false`) + version 1 after strict Slice 5A AST validation (`422` on AST failure, audited). |
+| `POST /api/v1/strategies/:id/versions` | P5 | `no-store` | Appends a new immutable version (existing versions never mutated; built-in preset protected; resets `isEnabled: false`, audited). |
+| `POST /api/v1/strategies/:id/clone` | P5 | `no-store` | Clones/forks any strategy (including `smc-ict-baseline v1`) into a new disabled custom strategy v1 (audited). |
+| `PATCH /api/v1/strategies/:id` | P5 | `no-store` | Updates mutable name/description (blocked on built-in preset) or `isEnabled` single-active toggle (audited). |
+| `POST /api/v1/strategies/:id/activate` | P5 | `no-store` | Atomically activates target strategy and deactivates any prior active strategy (single-active invariant, audited). |
+| `POST /api/v1/strategies/:id/deactivate` | P5 | `no-store` | Deactivates target strategy (`AnalysisService` defaults cleanly to `smc-ict-baseline v1`, audited). |
+| `DELETE /api/v1/strategies/:id` | P5 | `no-store` | Archives custom strategy (`isArchived: true`, `isEnabled: false`; blocked on built-in preset, audited). |
+| `POST /api/v1/strategies/translate` | P5 | `no-store` | Rate-limited (`10 / min`). Uses Gemini -> Ollama fallback + Hard Validation Gate (`422` if LLM AST invalid, `503 AI_UNAVAILABLE` if offline) to return draft `params`, `ruleAst`, and deterministic `reverseTranslationPlainEnglish`—never auto-saves (audited). |
 
 ### 5.5 Risk Dry-Run & Server-Side Asymmetric Safety Controls
 

@@ -52,6 +52,8 @@ interface RawStrategyRow {
   description: string;
   is_default: number;
   is_enabled: number;
+  is_archived: number;
+  archived_utc_ms: number | null;
   active_version_id: string | null;
   created_utc_ms: number;
   updated_utc_ms: number;
@@ -64,6 +66,7 @@ interface RawStrategyVersionRow {
   params_json: string;
   rule_ast_json: string;
   params_hash: string;
+  strategy_hash: string | null;
   engine_schema_version: number;
   created_utc_ms: number;
 }
@@ -117,6 +120,7 @@ function mapStrategyVersionRow(row: RawStrategyVersionRow): StrategyVersionRecor
     params: JSON.parse(row.params_json) as Record<string, unknown>,
     ruleAst: JSON.parse(row.rule_ast_json) as Record<string, unknown>,
     paramsHash: row.params_hash,
+    ...(row.strategy_hash ? { strategyHash: row.strategy_hash } : {}),
     engineSchemaVersion: row.engine_schema_version,
     createdUtcMs: row.created_utc_ms,
   });
@@ -288,7 +292,9 @@ export class AnalysisRepo {
 
   listStrategies(): StrategySummary[] {
     const strategyRows = this.#sqlite
-      .prepare('SELECT * FROM strategies ORDER BY is_default DESC, created_utc_ms ASC')
+      .prepare(
+        'SELECT * FROM strategies WHERE is_archived = 0 ORDER BY is_default DESC, created_utc_ms ASC',
+      )
       .all() as RawStrategyRow[];
 
     return strategyRows.map((row) => {
@@ -303,6 +309,8 @@ export class AnalysisRepo {
         description: row.description,
         isDefault: row.is_default === 1,
         isEnabled: row.is_enabled === 1,
+        isArchived: row.is_archived === 1,
+        archivedUtcMs: row.archived_utc_ms,
         activeVersionId: row.active_version_id,
         activeVersion,
         createdUtcMs: row.created_utc_ms,

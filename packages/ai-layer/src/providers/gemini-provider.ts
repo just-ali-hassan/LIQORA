@@ -113,9 +113,14 @@ export class GeminiProvider implements AiNarrativeProvider {
           ],
           generationConfig: {
             temperature: 0.2,
-            maxOutputTokens: 1024,
+            maxOutputTokens: request.maxOutputTokens ?? 1024,
             responseMimeType: 'application/json',
-            responseJsonSchema: AI_EXPLANATION_RESPONSE_JSON_SCHEMA,
+            ...(request.responseJsonSchema !== null
+              ? {
+                  responseJsonSchema:
+                    request.responseJsonSchema ?? AI_EXPLANATION_RESPONSE_JSON_SCHEMA,
+                }
+              : {}),
           },
         }),
         signal: controller.signal,

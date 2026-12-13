@@ -11,9 +11,7 @@ import {
   SignalRecordSchema,
   SignalsListQuerySchema,
   SignalsListResponseSchema,
-  StrategySummarySchema,
   WsSignalsDeltaSchema,
-  z,
   type AI_EXPLAIN_PROMPT_VERSION,
   type Clock,
 } from '@liqora/contracts';
@@ -297,11 +295,4 @@ export function registerAnalysisRoutes(app: FastifyInstance, deps: AnalysisRoute
       return sendSuccess(request, reply, deps.clock, AiExplanationResultSchema.parse(persisted));
     },
   );
-
-  typedApp.get('/api/v1/strategies', async (request, reply) => {
-    const strategies = z
-      .array(StrategySummarySchema)
-      .parse(deps.storage.repos.analysis.listStrategies());
-    return sendSuccess(request, reply, deps.clock, strategies);
-  });
 }

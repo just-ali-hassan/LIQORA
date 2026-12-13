@@ -135,6 +135,23 @@ export const SignalEvidenceSchema = z.object({
   invalidatedAtUtc: UtcMsSchema.nullable(),
   expiredAtUtc: UtcMsSchema.nullable(),
   activeKillzones: z.array(z.string()),
+  strategyAstTrace: z
+    .object({
+      strategyHash: z.string().regex(/^[0-9a-f]{64}$/),
+      rootPassed: z.boolean(),
+      passedConfluenceCount: z.number().int().nonnegative(),
+      totalConfluenceCount: z.number().int().nonnegative(),
+      rootReason: z.string().min(1),
+      confluenceResults: z.array(
+        z.object({
+          key: z.string().min(1),
+          label: z.string().min(1),
+          passed: z.boolean(),
+          reason: z.string().min(1),
+        }),
+      ),
+    })
+    .optional(),
 });
 export type SignalEvidence = z.infer<typeof SignalEvidenceSchema>;
 
@@ -205,6 +222,10 @@ export const StrategyVersionRecordSchema = z.object({
   params: z.record(z.string(), z.unknown()),
   ruleAst: z.record(z.string(), z.unknown()),
   paramsHash: z.string().regex(/^[0-9a-f]{64}$/),
+  strategyHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   engineSchemaVersion: z.number().int().min(1),
   createdUtcMs: UtcMsSchema,
 });
@@ -217,6 +238,8 @@ export const StrategySummarySchema = z.object({
   description: z.string(),
   isDefault: z.boolean(),
   isEnabled: z.boolean(),
+  isArchived: z.boolean().default(false),
+  archivedUtcMs: UtcMsSchema.nullable().default(null),
   activeVersionId: UlidSchema.nullable(),
   activeVersion: StrategyVersionRecordSchema.nullable(),
   createdUtcMs: UtcMsSchema,

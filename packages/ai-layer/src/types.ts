@@ -8,11 +8,13 @@ export type AiFetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 export type AiProviderKind = 'gemini' | 'ollama';
 
 export interface AiProviderRequest {
-  readonly signal: ExplainSignalInput;
+  readonly signal?: ExplainSignalInput;
   readonly promptVersion: string;
   readonly systemPrompt: string;
   readonly userPrompt: string;
   readonly timeoutMs: number;
+  readonly responseJsonSchema?: Record<string, unknown> | null;
+  readonly maxOutputTokens?: number;
 }
 
 export interface AiProviderSuccess {

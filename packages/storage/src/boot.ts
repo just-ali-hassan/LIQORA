@@ -17,6 +17,7 @@ import { CandlesRepo } from './repos/candles-repo.js';
 import { InstrumentsRepo } from './repos/instruments-repo.js';
 import { RiskStateRepo } from './repos/risk-state-repo.js';
 import { SettingsRepo } from './repos/settings-repo.js';
+import { StrategyRepo } from './repos/strategy-repo.js';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_MIGRATIONS_DIR = path.join(PACKAGE_ROOT, 'drizzle');
@@ -57,6 +58,7 @@ export interface StorageRuntime {
     readonly instruments: InstrumentsRepo;
     readonly candles: CandlesRepo;
     readonly analysis: AnalysisRepo;
+    readonly strategies: StrategyRepo;
     readonly aiExplanations: AiExplanationRepo;
   };
   quickCheck(): string;
@@ -198,6 +200,7 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
     const candlesRepo = new CandlesRepo(conn.sqlite, clock);
     const analysisRepo = new AnalysisRepo(conn.sqlite, clock);
     analysisRepo.ensureDefaultBaselineStrategy();
+    const strategyRepo = new StrategyRepo(conn.sqlite, auditRepo, clock);
     const aiExplanationsRepo = new AiExplanationRepo(conn.sqlite, auditRepo, clock);
 
     return {
@@ -217,6 +220,7 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
         instruments: instrumentsRepo,
         candles: candlesRepo,
         analysis: analysisRepo,
+        strategies: strategyRepo,
         aiExplanations: aiExplanationsRepo,
       },
       quickCheck: () => runQuickCheck(conn.sqlite),

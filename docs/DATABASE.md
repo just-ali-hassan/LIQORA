@@ -173,11 +173,16 @@ Mutable header record for strategy naming and enablement.
 | `slug` | `TEXT` | `UNIQUE NOT NULL` | Stable machine identifier (e.g., `smc-ict-baseline`) |
 | `name` | `TEXT` | `UNIQUE NOT NULL` | Display name |
 | `description` | `TEXT` | `NOT NULL DEFAULT ''` | Summary |
-| `is_default` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_default IN (0,1))` | Built-in SMC/ICT baseline marker |
-| `is_enabled` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK(is_enabled IN (0,1))` | Active evaluation toggle |
+| `is_default` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_default IN (0,1))` | Built-in SMC/ICT baseline marker (protected from delete/overwrite) |
+| `is_enabled` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK(is_enabled IN (0,1))` | Active evaluation toggle (single-active-strategy partial unique index) |
+| `is_archived` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_archived IN (0,1))` | Soft-archive flag for custom strategies (Phase 5) |
+| `archived_utc_ms` | `INTEGER` | `NULL` | Archive timestamp when `is_archived = 1` |
 | `active_version_id` | `TEXT` | `NULL` | Points to current immutable version |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
 | `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last metadata update |
+
+- **Indexes:**
+  - `UNIQUE idx_strategies_single_active ON strategies(is_enabled) WHERE is_enabled = 1 AND is_archived = 0`
 
 #### `strategy_versions` (Trigger-Locked Immutable)
 Every parameter tweak or custom rule edit creates a new version row. Existing rows are immutable via SQLite triggers (`§7`).
@@ -190,6 +195,7 @@ Every parameter tweak or custom rule edit creates a new version row. Existing ro
 | `params_json` | `TEXT` | `NOT NULL` | Mechanical parameters (`swingLookback`, `bosMode`, `minFvgAtr`, etc.) |
 | `rule_ast_json` | `TEXT` | `NOT NULL` | Explicit deterministic condition AST |
 | `params_hash` | `TEXT` | `NOT NULL` | `SHA-256` of canonical `(params_json + rule_ast_json)` |
+| `strategy_hash` | `TEXT` | `NULL` | Canonical `SHA-256` from `computeStrategyHash(params, ruleAst)` (Phase 5) |
 | `engine_schema_version` | `INTEGER` | `NOT NULL` | Analysis engine compatibility version |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
 
@@ -649,6 +655,13 @@ BEFORE DELETE ON strategy_versions
 BEGIN
   SELECT RAISE(ABORT, 'strategy_versions is immutable: DELETE forbidden');
 END;
+
+CREATE TRIGGER trg_strategies_no_delete_default
+BEFORE DELETE ON strategies
+WHEN OLD.is_default = 1
+BEGIN
+  SELECT RAISE(ABORT, 'built-in default strategy cannot be deleted');
+END;
 ```
 
 ### Audit Hash-Chain Formula
@@ -671,7 +684,8 @@ If an external actor alters or deletes a historical row, boot verification detec
 | Repository Module | Accessible Tables | Allowed Consumers |
 | :--- | :--- | :--- |
 | `MarketDataRepo` (`InstrumentsRepo`, `CandlesRepo`) | `instruments`, `candles` | Market-data sync & Backtester |
-| `AnalysisRepo` | `strategies`, `strategy_versions`, `signals`, `analysis_snapshots` | Strategy Builder, Analysis Orchestrator |
+| `AnalysisRepo` | `strategies`, `strategy_versions`, `signals`, `analysis_snapshots` | Analysis Orchestrator |
+| `StrategyRepo` | `strategies`, `strategy_versions`, `audit_events` (append) | Strategy Builder CRUD, versioning, activation & clone |
 | `AiExplanationRepo` | `signal_ai_explanations`, `signals` (AI fields), `audit_events` (append) | AI Explanation API & narrative caching |
 | `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read) | Backtesting Engine |
 | `PaperTradingRepo` | `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills`, `risk_state (scope='PAPER')` | `PaperExecutionAdapter`, Replay |

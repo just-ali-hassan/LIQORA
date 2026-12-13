@@ -1,0 +1,1337 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "6dc3914f-c0b6-4124-b624-7a0ca9e5a0af",
+  "prevId": "a7cd501c-6fcc-41a6-a7cb-a0208610ea0f",
+  "tables": {
+    "analysis_snapshots": {
+      "name": "analysis_snapshots",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_mock": {
+          "name": "is_mock",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "feed_state": {
+          "name": "feed_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tf": {
+          "name": "tf",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "strategy_version_id": {
+          "name": "strategy_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "evaluation_now_utc_ms": {
+          "name": "evaluation_now_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "input_hash": {
+          "name": "input_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ltf_bias": {
+          "name": "ltf_bias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "htf_overall_bias": {
+          "name": "htf_overall_bias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "snapshot_json": {
+          "name": "snapshot_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_utc_ms": {
+          "name": "created_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_analysis_snapshots_lookup": {
+          "name": "idx_analysis_snapshots_lookup",
+          "columns": [
+            "provider",
+            "symbol",
+            "tf",
+            "evaluation_now_utc_ms"
+          ],
+          "isUnique": false
+        },
+        "idx_analysis_snapshots_hash": {
+          "name": "idx_analysis_snapshots_hash",
+          "columns": [
+            "input_hash"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "analysis_snapshots_strategy_version_id_strategy_versions_id_fk": {
+          "name": "analysis_snapshots_strategy_version_id_strategy_versions_id_fk",
+          "tableFrom": "analysis_snapshots",
+          "tableTo": "strategy_versions",
+          "columnsFrom": [
+            "strategy_version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_analysis_snapshots_is_mock": {
+          "name": "chk_analysis_snapshots_is_mock",
+          "value": "\"analysis_snapshots\".\"is_mock\" IN (0, 1)"
+        },
+        "chk_analysis_snapshots_feed_state": {
+          "name": "chk_analysis_snapshots_feed_state",
+          "value": "\"analysis_snapshots\".\"feed_state\" IN ('HEALTHY','MARKET_CLOSED','STALE')"
+        },
+        "chk_analysis_snapshots_tf": {
+          "name": "chk_analysis_snapshots_tf",
+          "value": "\"analysis_snapshots\".\"tf\" IN ('15m','1h','4h','1D')"
+        },
+        "chk_analysis_snapshots_ltf_bias": {
+          "name": "chk_analysis_snapshots_ltf_bias",
+          "value": "\"analysis_snapshots\".\"ltf_bias\" IN ('BULLISH','BEARISH','NEUTRAL')"
+        },
+        "chk_analysis_snapshots_htf_bias": {
+          "name": "chk_analysis_snapshots_htf_bias",
+          "value": "\"analysis_snapshots\".\"htf_overall_bias\" IN ('BULLISH','BEARISH','NEUTRAL')"
+        }
+      }
+    },
+    "audit_events": {
+      "name": "audit_events",
+      "columns": {
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "occurred_utc_ms": {
+          "name": "occurred_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "correlation_id": {
+          "name": "correlation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "payload_json": {
+          "name": "payload_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "prev_hash": {
+          "name": "prev_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "event_hash": {
+          "name": "event_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "audit_events_event_id_unique": {
+          "name": "audit_events_event_id_unique",
+          "columns": [
+            "event_id"
+          ],
+          "isUnique": true
+        },
+        "idx_audit_type_time": {
+          "name": "idx_audit_type_time",
+          "columns": [
+            "event_type",
+            "occurred_utc_ms"
+          ],
+          "isUnique": false
+        },
+        "idx_audit_correlation": {
+          "name": "idx_audit_correlation",
+          "columns": [
+            "correlation_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "candles": {
+      "name": "candles",
+      "columns": {
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tf": {
+          "name": "tf",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "open_time_utc_ms": {
+          "name": "open_time_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "close_time_utc_ms": {
+          "name": "close_time_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "open_scaled": {
+          "name": "open_scaled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "high_scaled": {
+          "name": "high_scaled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "low_scaled": {
+          "name": "low_scaled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "close_scaled": {
+          "name": "close_scaled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "volume": {
+          "name": "volume",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ingested_utc_ms": {
+          "name": "ingested_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_candles_lookup": {
+          "name": "idx_candles_lookup",
+          "columns": [
+            "provider",
+            "symbol",
+            "tf",
+            "open_time_utc_ms"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "candles_provider_symbol_instruments_provider_symbol_fk": {
+          "name": "candles_provider_symbol_instruments_provider_symbol_fk",
+          "tableFrom": "candles",
+          "tableTo": "instruments",
+          "columnsFrom": [
+            "provider",
+            "symbol"
+          ],
+          "columnsTo": [
+            "provider",
+            "symbol"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "candles_provider_symbol_tf_open_time_utc_ms_pk": {
+          "columns": [
+            "provider",
+            "symbol",
+            "tf",
+            "open_time_utc_ms"
+          ],
+          "name": "candles_provider_symbol_tf_open_time_utc_ms_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_candles_provider_not_mock": {
+          "name": "chk_candles_provider_not_mock",
+          "value": "\"candles\".\"provider\" NOT IN ('mock', 'mock-seeded')"
+        },
+        "chk_candles_tf": {
+          "name": "chk_candles_tf",
+          "value": "\"candles\".\"tf\" IN ('15m','1h','4h','1D')"
+        },
+        "chk_candles_close_after_open": {
+          "name": "chk_candles_close_after_open",
+          "value": "\"candles\".\"close_time_utc_ms\" > \"candles\".\"open_time_utc_ms\""
+        },
+        "chk_candles_high_ge_low": {
+          "name": "chk_candles_high_ge_low",
+          "value": "\"candles\".\"high_scaled\" >= \"candles\".\"low_scaled\""
+        }
+      }
+    },
+    "instruments": {
+      "name": "instruments",
+      "columns": {
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "asset_class": {
+          "name": "asset_class",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "price_scale": {
+          "name": "price_scale",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "qty_scale": {
+          "name": "qty_scale",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tick_size": {
+          "name": "tick_size",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "step_size": {
+          "name": "step_size",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "session_profile": {
+          "name": "session_profile",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_watchlist": {
+          "name": "is_watchlist",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "is_enabled": {
+          "name": "is_enabled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "updated_utc_ms": {
+          "name": "updated_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "instruments_provider_symbol_pk": {
+          "columns": [
+            "provider",
+            "symbol"
+          ],
+          "name": "instruments_provider_symbol_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_instruments_provider_not_mock": {
+          "name": "chk_instruments_provider_not_mock",
+          "value": "\"instruments\".\"provider\" != 'mock'"
+        },
+        "chk_instruments_asset_class": {
+          "name": "chk_instruments_asset_class",
+          "value": "\"instruments\".\"asset_class\" IN ('CRYPTO','FOREX','METAL','INDEX','COMMODITY')"
+        },
+        "chk_instruments_price_scale": {
+          "name": "chk_instruments_price_scale",
+          "value": "\"instruments\".\"price_scale\" >= 0 AND \"instruments\".\"price_scale\" <= 12"
+        },
+        "chk_instruments_qty_scale": {
+          "name": "chk_instruments_qty_scale",
+          "value": "\"instruments\".\"qty_scale\" >= 0 AND \"instruments\".\"qty_scale\" <= 12"
+        },
+        "chk_instruments_is_watchlist": {
+          "name": "chk_instruments_is_watchlist",
+          "value": "\"instruments\".\"is_watchlist\" IN (0, 1)"
+        },
+        "chk_instruments_is_enabled": {
+          "name": "chk_instruments_is_enabled",
+          "value": "\"instruments\".\"is_enabled\" IN (0, 1)"
+        }
+      }
+    },
+    "risk_state": {
+      "name": "risk_state",
+      "columns": {
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "emergency_stop_engaged": {
+          "name": "emergency_stop_engaged",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "emergency_stop_reason": {
+          "name": "emergency_stop_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "emergency_stop_at_utc_ms": {
+          "name": "emergency_stop_at_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "close_open_positions_on_stop": {
+          "name": "close_open_positions_on_stop",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "daily_realized_pnl": {
+          "name": "daily_realized_pnl",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'0'"
+        },
+        "daily_loss_pct": {
+          "name": "daily_loss_pct",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "daily_trade_count": {
+          "name": "daily_trade_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "daily_window_date_utc": {
+          "name": "daily_window_date_utc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "weekly_realized_pnl": {
+          "name": "weekly_realized_pnl",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'0'"
+        },
+        "weekly_loss_pct": {
+          "name": "weekly_loss_pct",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "weekly_window_start_utc": {
+          "name": "weekly_window_start_utc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "consecutive_losses": {
+          "name": "consecutive_losses",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "tilt_locked": {
+          "name": "tilt_locked",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "tilt_lock_reason": {
+          "name": "tilt_lock_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "tilt_cooldown_until_utc_ms": {
+          "name": "tilt_cooldown_until_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_utc_ms": {
+          "name": "updated_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_risk_state_scope": {
+          "name": "chk_risk_state_scope",
+          "value": "\"risk_state\".\"scope\" IN ('PAPER', 'LIVE')"
+        },
+        "chk_risk_state_estop": {
+          "name": "chk_risk_state_estop",
+          "value": "\"risk_state\".\"emergency_stop_engaged\" IN (0, 1)"
+        },
+        "chk_risk_state_close_on_stop": {
+          "name": "chk_risk_state_close_on_stop",
+          "value": "\"risk_state\".\"close_open_positions_on_stop\" IN (0, 1)"
+        },
+        "chk_risk_state_tilt_locked": {
+          "name": "chk_risk_state_tilt_locked",
+          "value": "\"risk_state\".\"tilt_locked\" IN (0, 1)"
+        }
+      }
+    },
+    "settings": {
+      "name": "settings",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "schema_version": {
+          "name": "schema_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value_json": {
+          "name": "value_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_utc_ms": {
+          "name": "updated_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "signal_ai_explanations": {
+      "name": "signal_ai_explanations",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "signal_id": {
+          "name": "signal_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "prompt_version": {
+          "name": "prompt_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "input_hash": {
+          "name": "input_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "explanation_mode": {
+          "name": "explanation_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "latency_ms": {
+          "name": "latency_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "degraded_reason": {
+          "name": "degraded_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "explanation_json": {
+          "name": "explanation_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "token_usage_json": {
+          "name": "token_usage_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "generated_utc_ms": {
+          "name": "generated_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_utc_ms": {
+          "name": "created_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_utc_ms": {
+          "name": "updated_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_signal_ai_explanations_key": {
+          "name": "idx_signal_ai_explanations_key",
+          "columns": [
+            "signal_id",
+            "prompt_version"
+          ],
+          "isUnique": true
+        },
+        "idx_signal_ai_explanations_hash": {
+          "name": "idx_signal_ai_explanations_hash",
+          "columns": [
+            "input_hash"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "signal_ai_explanations_signal_id_signals_id_fk": {
+          "name": "signal_ai_explanations_signal_id_signals_id_fk",
+          "tableFrom": "signal_ai_explanations",
+          "tableTo": "signals",
+          "columnsFrom": [
+            "signal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_signal_ai_explanations_mode": {
+          "name": "chk_signal_ai_explanations_mode",
+          "value": "\"signal_ai_explanations\".\"explanation_mode\" IN ('DETERMINISTIC_ONLY','AI_ENRICHED')"
+        },
+        "chk_signal_ai_explanations_provider": {
+          "name": "chk_signal_ai_explanations_provider",
+          "value": "\"signal_ai_explanations\".\"provider\" IN ('gemini','ollama','deterministic-only')"
+        },
+        "chk_signal_ai_explanations_latency": {
+          "name": "chk_signal_ai_explanations_latency",
+          "value": "\"signal_ai_explanations\".\"latency_ms\" >= 0"
+        }
+      }
+    },
+    "signals": {
+      "name": "signals",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_mock": {
+          "name": "is_mock",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tf": {
+          "name": "tf",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "candle_open_utc_ms": {
+          "name": "candle_open_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "strategy_version_id": {
+          "name": "strategy_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "poi_id": {
+          "name": "poi_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "direction": {
+          "name": "direction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "grade": {
+          "name": "grade",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "evidence_json": {
+          "name": "evidence_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "invalidation_price": {
+          "name": "invalidation_price",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "entry_price": {
+          "name": "entry_price",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sl_price": {
+          "name": "sl_price",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tp1_price": {
+          "name": "tp1_price",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tp2_price": {
+          "name": "tp2_price",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rr_ratio": {
+          "name": "rr_ratio",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "input_hash": {
+          "name": "input_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ai_rationale_json": {
+          "name": "ai_rationale_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ai_provider": {
+          "name": "ai_provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ai_generated_utc_ms": {
+          "name": "ai_generated_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_utc_ms": {
+          "name": "created_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_signals_symbol_tf": {
+          "name": "idx_signals_symbol_tf",
+          "columns": [
+            "symbol",
+            "tf",
+            "created_utc_ms"
+          ],
+          "isUnique": false
+        },
+        "idx_signals_grade": {
+          "name": "idx_signals_grade",
+          "columns": [
+            "grade",
+            "created_utc_ms"
+          ],
+          "isUnique": false
+        },
+        "idx_signals_input_hash": {
+          "name": "idx_signals_input_hash",
+          "columns": [
+            "input_hash"
+          ],
+          "isUnique": false
+        },
+        "idx_signals_dedup": {
+          "name": "idx_signals_dedup",
+          "columns": [
+            "provider",
+            "symbol",
+            "tf",
+            "strategy_version_id",
+            "poi_id",
+            "direction"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "signals_strategy_version_id_strategy_versions_id_fk": {
+          "name": "signals_strategy_version_id_strategy_versions_id_fk",
+          "tableFrom": "signals",
+          "tableTo": "strategy_versions",
+          "columnsFrom": [
+            "strategy_version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_signals_is_mock": {
+          "name": "chk_signals_is_mock",
+          "value": "\"signals\".\"is_mock\" IN (0, 1)"
+        },
+        "chk_signals_tf": {
+          "name": "chk_signals_tf",
+          "value": "\"signals\".\"tf\" IN ('15m','1h','4h','1D')"
+        },
+        "chk_signals_direction": {
+          "name": "chk_signals_direction",
+          "value": "\"signals\".\"direction\" IN ('LONG','SHORT','NO_SETUP')"
+        },
+        "chk_signals_grade": {
+          "name": "chk_signals_grade",
+          "value": "\"signals\".\"grade\" IN ('A+','A','B','SKIP')"
+        }
+      }
+    },
+    "strategies": {
+      "name": "strategies",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "is_default": {
+          "name": "is_default",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "is_enabled": {
+          "name": "is_enabled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "is_archived": {
+          "name": "is_archived",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "archived_utc_ms": {
+          "name": "archived_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "active_version_id": {
+          "name": "active_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_utc_ms": {
+          "name": "created_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_utc_ms": {
+          "name": "updated_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "strategies_slug_unique": {
+          "name": "strategies_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "isUnique": true
+        },
+        "strategies_name_unique": {
+          "name": "strategies_name_unique",
+          "columns": [
+            "name"
+          ],
+          "isUnique": true
+        },
+        "idx_strategies_single_active": {
+          "name": "idx_strategies_single_active",
+          "columns": [
+            "is_enabled"
+          ],
+          "isUnique": true,
+          "where": "\"strategies\".\"is_enabled\" = 1 AND \"strategies\".\"is_archived\" = 0"
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_strategies_is_default": {
+          "name": "chk_strategies_is_default",
+          "value": "\"strategies\".\"is_default\" IN (0, 1)"
+        },
+        "chk_strategies_is_enabled": {
+          "name": "chk_strategies_is_enabled",
+          "value": "\"strategies\".\"is_enabled\" IN (0, 1)"
+        },
+        "chk_strategies_is_archived": {
+          "name": "chk_strategies_is_archived",
+          "value": "\"strategies\".\"is_archived\" IN (0, 1)"
+        }
+      }
+    },
+    "strategy_versions": {
+      "name": "strategy_versions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "strategy_id": {
+          "name": "strategy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version_number": {
+          "name": "version_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "params_json": {
+          "name": "params_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rule_ast_json": {
+          "name": "rule_ast_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "params_hash": {
+          "name": "params_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "strategy_hash": {
+          "name": "strategy_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "engine_schema_version": {
+          "name": "engine_schema_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_utc_ms": {
+          "name": "created_utc_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_strategy_versions_unique": {
+          "name": "idx_strategy_versions_unique",
+          "columns": [
+            "strategy_id",
+            "version_number"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "strategy_versions_strategy_id_strategies_id_fk": {
+          "name": "strategy_versions_strategy_id_strategies_id_fk",
+          "tableFrom": "strategy_versions",
+          "tableTo": "strategies",
+          "columnsFrom": [
+            "strategy_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_strategy_versions_number": {
+          "name": "chk_strategy_versions_number",
+          "value": "\"strategy_versions\".\"version_number\" >= 1"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

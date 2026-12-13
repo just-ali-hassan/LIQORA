@@ -146,13 +146,19 @@ export const strategies = sqliteTable(
     description: text('description').notNull().default(''),
     isDefault: integer('is_default').notNull().default(0),
     isEnabled: integer('is_enabled').notNull().default(1),
+    isArchived: integer('is_archived').notNull().default(0),
+    archivedUtcMs: integer('archived_utc_ms'),
     activeVersionId: text('active_version_id'),
     createdUtcMs: integer('created_utc_ms').notNull(),
     updatedUtcMs: integer('updated_utc_ms').notNull(),
   },
   (table) => [
+    uniqueIndex('idx_strategies_single_active')
+      .on(table.isEnabled)
+      .where(sql`${table.isEnabled} = 1 AND ${table.isArchived} = 0`),
     check('chk_strategies_is_default', sql`${table.isDefault} IN (0, 1)`),
     check('chk_strategies_is_enabled', sql`${table.isEnabled} IN (0, 1)`),
+    check('chk_strategies_is_archived', sql`${table.isArchived} IN (0, 1)`),
   ],
 );
 
@@ -167,6 +173,7 @@ export const strategyVersions = sqliteTable(
     paramsJson: text('params_json').notNull(),
     ruleAstJson: text('rule_ast_json').notNull(),
     paramsHash: text('params_hash').notNull(),
+    strategyHash: text('strategy_hash'),
     engineSchemaVersion: integer('engine_schema_version').notNull(),
     createdUtcMs: integer('created_utc_ms').notNull(),
   },

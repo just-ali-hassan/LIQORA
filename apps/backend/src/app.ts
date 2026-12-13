@@ -34,6 +34,7 @@ import { registerLiveStubRoutes } from './routes/live-stub.js';
 import { registerMarketRoutes } from './routes/market.js';
 import { registerSafetyRoutes } from './routes/safety.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { registerStrategyRoutes } from './routes/strategies.js';
 import { registerSystemRoutes } from './routes/system.js';
 import { AnalysisService } from './services/analysis-service.js';
 import { LiqoraEventBus } from './services/event-bus.js';
@@ -233,6 +234,12 @@ export async function createBackendApp(
     windowMs: 60_000,
   });
 
+  const aiTranslateRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 10,
+    windowMs: 60_000,
+  });
+
   let watchlistSymbols: readonly string[] = [...STARTER_WATCHLIST_SYMBOLS];
 
   const app = fastify({
@@ -394,6 +401,15 @@ export async function createBackendApp(
     eventBus,
     wsHub,
     getWatchlistSymbols: () => watchlistSymbols,
+  });
+
+  registerStrategyRoutes(app, {
+    clock,
+    storage,
+    aiService,
+    aiTranslateRateLimiter,
+    eventBus,
+    wsHub,
   });
 
   registerSafetyRoutes(app, {

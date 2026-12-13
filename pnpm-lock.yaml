@@ -346,6 +346,9 @@ importers:
 
   packages/ai-layer:
     dependencies:
+      '@liqora/analysis-engine':
+        specifier: workspace:*
+        version: link:../analysis-engine
       '@liqora/contracts':
         specifier: workspace:*
         version: link:../contracts

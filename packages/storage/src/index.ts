@@ -39,4 +39,15 @@ export {
   type UpsertSignalInput,
 } from './repos/analysis-repo.js';
 export { AiExplanationRepo, type SaveAiExplanationInput } from './repos/ai-explanation-repo.js';
+export {
+  StrategyRepo,
+  StrategyRepoError,
+  type CloneStrategyRepoInput,
+  type CreateStrategyRepoInput,
+  type CreateStrategyVersionRepoInput,
+  type RecordTranslationAuditInput,
+  type StrategyAuditMeta,
+  type StrategyRepoErrorCode,
+  type UpdateStrategyRepoInput,
+} from './repos/strategy-repo.js';
 export * as storageSchema from './schema.js';

@@ -126,10 +126,13 @@ export class OllamaProvider implements AiNarrativeProvider {
         body: JSON.stringify({
           model: this.model,
           stream: false,
-          format: AI_EXPLANATION_RESPONSE_JSON_SCHEMA,
+          format:
+            request.responseJsonSchema === null
+              ? 'json'
+              : (request.responseJsonSchema ?? AI_EXPLANATION_RESPONSE_JSON_SCHEMA),
           options: {
             temperature: 0.2,
-            num_predict: 1024,
+            num_predict: request.maxOutputTokens ?? 1024,
           },
           messages: [
             { role: 'system', content: request.systemPrompt },

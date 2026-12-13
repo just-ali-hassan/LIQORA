@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@liqora/analysis-engine": "workspace:*",
     "@liqora/contracts": "workspace:*"
   }
 }

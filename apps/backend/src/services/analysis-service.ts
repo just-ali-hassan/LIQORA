@@ -1,7 +1,16 @@
 import {
-  DEFAULT_BASELINE_STRATEGY_VERSION,
+  SMC_ICT_BASELINE_RULE_AST,
+  SMC_ICT_BASELINE_STRATEGY_DSL_SPEC,
+  buildChartOverlays,
   buildMtfHtfStructures,
+  evaluateStrategyAstOnAnalysis,
   onCandleClosed as runAnalysisStep,
+  resolveSmcParams,
+  trackSetupLifecycle,
+  toScaledCandles,
+  parseDecimalToScaledBigInt,
+  INTERNAL_PRICE_SCALE,
+  validateStrategyAst,
   type GradedSetup,
   type StrategyVersionSpec,
 } from '@liqora/analysis-engine';
@@ -11,10 +20,14 @@ import {
   WsOverlaysDeltaSchema,
   WsSignalsDeltaSchema,
   type AnalysisSnapshotPayload,
+  type AstSetupEvaluation,
   type Candle,
+  type ChecklistItem,
   type Clock,
   type DataProvenance,
+  type SignalEvidence,
   type SignalRecord,
+  type StrategyDslDocument,
   type Timeframe,
 } from '@liqora/contracts';
 import type { HybridMarketDataRouter } from '@liqora/market-data';
@@ -54,9 +67,80 @@ export interface AnalysisServiceDeps {
   readonly wsHub: WsHub;
 }
 
+export interface ActiveStrategyVersion extends StrategyVersionSpec {
+  readonly isDefault: boolean;
+  readonly ruleAst: StrategyDslDocument;
+}
+
+function buildAstChecklist(
+  astSetup: AstSetupEvaluation,
+  baselineSetup: GradedSetup | undefined,
+): readonly ChecklistItem[] {
+  if (baselineSetup) {
+    return baselineSetup.checklist.map((item) => {
+      if (item.ruleKey === 'MIN_RR_SATISFIED') {
+        return {
+          ...item,
+          passed: astSetup.rootPassed && astSetup.rrRatio > 0,
+          reason: astSetup.rootTrace.reason,
+        };
+      }
+      return item;
+    });
+  }
+
+  return [
+    {
+      ruleKey: 'HTF_BIAS_ALIGNED',
+      gateType: 'MANDATORY',
+      passed: astSetup.rootPassed,
+      reason: astSetup.rootTrace.reason,
+      evidenceRefIds:
+        astSetup.rootTrace.evidenceRefIds.length > 0
+          ? [...astSetup.rootTrace.evidenceRefIds]
+          : [astSetup.poiId],
+    },
+    {
+      ruleKey: 'LIQUIDITY_SWEEP',
+      gateType: 'CONFLUENCE',
+      passed: astSetup.passedConfluenceCount > 0,
+      reason: `${astSetup.passedConfluenceCount}/${astSetup.totalConfluenceCount} AST confluence rule(s) confirmed`,
+      evidenceRefIds: [astSetup.poiId],
+    },
+    {
+      ruleKey: 'DISPLACEMENT_STRUCTURE',
+      gateType: 'CONFLUENCE',
+      passed: astSetup.rootPassed,
+      reason: astSetup.rootPassed ? 'Custom AST root gate passed' : 'Custom AST root gate not met',
+      evidenceRefIds: [astSetup.poiId],
+    },
+    {
+      ruleKey: 'UNMITIGATED_POI',
+      gateType: 'MANDATORY',
+      passed: astSetup.poiKind !== 'NONE',
+      reason: `POI ${astSetup.poiId} (${astSetup.poiKind})`,
+      evidenceRefIds: [astSetup.poiId],
+    },
+    {
+      ruleKey: 'ACTIVE_KILLZONE',
+      gateType: 'CONFLUENCE',
+      passed: astSetup.confluenceResults.some((c) => c.passed),
+      reason: 'Evaluated by custom strategy AST rules',
+      evidenceRefIds: [astSetup.poiId],
+    },
+    {
+      ruleKey: 'MIN_RR_SATISFIED',
+      gateType: 'MANDATORY',
+      passed: astSetup.rrRatio > 0 && astSetup.rootPassed,
+      reason: `R:R ${astSetup.rrRatio.toFixed(2)}`,
+      evidenceRefIds: [astSetup.poiId],
+    },
+  ];
+}
+
 /**
  * Deterministic analysis orchestrator bridging `MarketDataAdapter`, `CandleRingBuffer`,
- * `@liqora/analysis-engine`, `AnalysisRepo`, `LiqoraEventBus`, and `/ws` (`API.md §5.2–5.3, §7.2`).
+ * `@liqora/analysis-engine`, `AnalysisRepo`, `StrategyRepo`, `LiqoraEventBus`, and `/ws` (`API.md §5.2–5.3, §7.2`).
  */
 export class AnalysisService {
   readonly #deps: AnalysisServiceDeps;
@@ -66,22 +150,46 @@ export class AnalysisService {
     this.#deps = deps;
   }
 
-  getActiveStrategyVersion(): StrategyVersionSpec {
-    const strategies = this.#deps.storage.repos.analysis.listStrategies();
-    const activeDefault =
-      strategies.find((s) => s.isDefault && s.isEnabled && s.activeVersion !== null) ??
-      strategies.find((s) => s.isEnabled && s.activeVersion !== null);
+  getActiveStrategyVersion(): ActiveStrategyVersion {
+    const active = this.#deps.storage.repos.strategies.getActiveStrategy();
+    if (!active || !active.activeVersion) {
+      return {
+        ...SMC_ICT_BASELINE_STRATEGY_DSL_SPEC,
+        isDefault: true,
+      };
+    }
 
-    if (!activeDefault?.activeVersion) {
-      return DEFAULT_BASELINE_STRATEGY_VERSION;
+    if (active.isDefault) {
+      return {
+        strategyVersionId: active.activeVersion.id,
+        slug: active.slug,
+        versionNumber: active.activeVersion.versionNumber,
+        engineSchemaVersion: active.activeVersion.engineSchemaVersion,
+        params: active.activeVersion.params,
+        isDefault: true,
+        ruleAst: SMC_ICT_BASELINE_RULE_AST,
+      };
+    }
+
+    const validation = validateStrategyAst(
+      active.activeVersion.ruleAst,
+      active.activeVersion.params,
+    );
+    if (!validation.valid || !validation.document) {
+      return {
+        ...SMC_ICT_BASELINE_STRATEGY_DSL_SPEC,
+        isDefault: true,
+      };
     }
 
     return {
-      strategyVersionId: activeDefault.activeVersion.id,
-      slug: activeDefault.slug,
-      versionNumber: activeDefault.activeVersion.versionNumber,
-      engineSchemaVersion: activeDefault.activeVersion.engineSchemaVersion,
-      params: activeDefault.activeVersion.params,
+      strategyVersionId: active.activeVersion.id,
+      slug: active.slug,
+      versionNumber: active.activeVersion.versionNumber,
+      engineSchemaVersion: active.activeVersion.engineSchemaVersion,
+      params: active.activeVersion.params,
+      isDefault: false,
+      ruleAst: validation.document,
     };
   }
 
@@ -160,10 +268,12 @@ export class AnalysisService {
     );
 
     if (loaded.length === 0) {
+      const activeStrategy = this.getActiveStrategyVersion();
       const cached = this.#deps.storage.repos.analysis.getLatestSnapshot({
         provider: providerId,
         symbol,
         tf,
+        strategyVersionId: activeStrategy.strategyVersionId,
       });
       if (!cached) {
         return null;
@@ -261,6 +371,139 @@ export class AnalysisService {
 
     const step = runAnalysisStep(targetCandles, htfStructures, strategy, options.evaluationNowUtc);
 
+    let effectiveSetups: readonly GradedSetup[] = step.setups;
+    let effectiveOverlays = step.overlays;
+    let effectiveGrades = step.grades;
+    let effectiveInputHash = step.inputHash;
+    const astTraceByKey = new Map<string, NonNullable<SignalEvidence['strategyAstTrace']>>();
+
+    if (!strategy.isDefault) {
+      const astEval = evaluateStrategyAstOnAnalysis({
+        candles: targetCandles,
+        htfStructures,
+        analysis: step,
+        strategyVersion: strategy,
+        ruleAst: strategy.ruleAst,
+        tf: options.tf,
+      });
+
+      const resolvedParams = resolveSmcParams(strategy.params);
+      const causalCandles = targetCandles
+        .filter((c) => c.isClosed && c.closeTimeUtcMs <= step.evaluationNowUtc)
+        .slice()
+        .sort((a, b) => a.openTimeUtcMs - b.openTimeUtcMs || a.closeTimeUtcMs - b.closeTimeUtcMs);
+      const scaledBars = toScaledCandles(causalCandles, resolvedParams.priceScale);
+      const barIdxByCloseUtc = new Map<number, number>();
+      for (const b of scaledBars) {
+        barIdxByCloseUtc.set(b.closeTimeUtcMs, b.index);
+      }
+      const baselineByKey = new Map<string, GradedSetup>();
+      for (const bs of step.setups) {
+        baselineByKey.set(`${bs.poiId}:${bs.direction}`, bs);
+      }
+
+      effectiveSetups = astEval.evaluatedSetups.map((astSetup) => {
+        const key = `${astSetup.poiId}:${astSetup.direction}`;
+        const baselineSetup = baselineByKey.get(key);
+        const confirmBarIdx =
+          barIdxByCloseUtc.get(astSetup.confirmedAtUtc) ?? Math.max(0, scaledBars.length - 1);
+        const lifecycle =
+          scaledBars.length > 0
+            ? trackSetupLifecycle({
+                direction: astSetup.direction,
+                entryScaled: parseDecimalToScaledBigInt(astSetup.entryPrice, INTERNAL_PRICE_SCALE),
+                slScaled: parseDecimalToScaledBigInt(astSetup.slPrice, INTERNAL_PRICE_SCALE),
+                tp1Scaled: parseDecimalToScaledBigInt(astSetup.tp1Price, INTERNAL_PRICE_SCALE),
+                tp2Scaled:
+                  astSetup.tp2Price !== null
+                    ? parseDecimalToScaledBigInt(astSetup.tp2Price, INTERNAL_PRICE_SCALE)
+                    : null,
+                invalidationScaled: parseDecimalToScaledBigInt(
+                  astSetup.invalidationPrice,
+                  INTERNAL_PRICE_SCALE,
+                ),
+                confirmBarIndex: confirmBarIdx,
+                maxSetupAgeBars: resolvedParams.maxSetupAgeBars,
+                bars: scaledBars,
+              })
+            : {
+                status: 'PENDING_ENTRY' as const,
+                outcome: null,
+                activatedAtUtc: null,
+                completedAtUtc: null,
+                invalidatedAtUtc: null,
+                expiredAtUtc: null,
+              };
+
+        const checklist = buildAstChecklist(astSetup, baselineSetup);
+        astTraceByKey.set(key, {
+          strategyHash: astEval.strategyHash,
+          rootPassed: astSetup.rootPassed,
+          passedConfluenceCount: astSetup.passedConfluenceCount,
+          totalConfluenceCount: astSetup.totalConfluenceCount,
+          rootReason: astSetup.rootTrace.reason,
+          confluenceResults: astSetup.confluenceResults.map((c) => ({
+            key: c.key,
+            label: c.label,
+            passed: c.passed,
+            reason: c.trace.reason,
+          })),
+        });
+
+        return {
+          id: astSetup.setupId,
+          poiId: astSetup.poiId,
+          poiKind: astSetup.poiKind,
+          poiHighPrice: baselineSetup?.poiHighPrice ?? null,
+          poiLowPrice: baselineSetup?.poiLowPrice ?? null,
+          direction: astSetup.direction,
+          grade: astSetup.grade,
+          checklist,
+          passedRulesCount: checklist.filter((c) => c.passed).length,
+          mandatoryPassed: astSetup.rootPassed,
+          entryPrice: astSetup.entryPrice,
+          slPrice: astSetup.slPrice,
+          tp1Price: astSetup.tp1Price,
+          tp2Price: astSetup.tp2Price,
+          invalidationPrice: astSetup.invalidationPrice,
+          invalidationRule: astSetup.invalidationRule,
+          rrRatio: astSetup.rrRatio,
+          mtfConfluence: baselineSetup?.mtfConfluence ?? step.mtfConfluence,
+          explanationMode: 'DETERMINISTIC_ONLY',
+          status: lifecycle.status,
+          outcome: lifecycle.outcome,
+          candleOpenUtcMs:
+            baselineSetup?.candleOpenUtcMs ??
+            scaledBars[confirmBarIdx]?.openTimeUtcMs ??
+            astSetup.anchorTimeUtc,
+          anchorTimeUtc: astSetup.anchorTimeUtc,
+          confirmedAtUtc: astSetup.confirmedAtUtc,
+          activatedAtUtc: lifecycle.activatedAtUtc,
+          completedAtUtc: lifecycle.completedAtUtc,
+          invalidatedAtUtc: lifecycle.invalidatedAtUtc,
+          expiredAtUtc: lifecycle.expiredAtUtc,
+          activeKillzones: baselineSetup?.activeKillzones ?? [],
+        };
+      });
+
+      effectiveGrades = effectiveSetups.map((s) => s.grade);
+      effectiveInputHash = astEval.inputHash;
+      effectiveOverlays = buildChartOverlays({
+        orderBlocks: step.orderBlocks,
+        fairValueGaps: step.fairValueGaps,
+        liquidityPools: step.liquidityPools,
+        structureBreaks: step.structureBreaks,
+        killzoneWindows: step.killzoneWindows,
+        activeKillzoneSpans: step.killzoneWindows.filter(
+          (kz) => kz.startUtcMs <= step.evaluationNowUtc && kz.endUtcMs >= step.evaluationNowUtc,
+        ),
+        liquiditySweeps: step.liquiditySweeps,
+        setups: effectiveSetups,
+        params: resolvedParams,
+        lastBarCloseUtcMs: step.evaluationNowUtc,
+      });
+    }
+
     let activeSignal: SignalRecord | null = null;
     const emittedSignals: Array<{
       signal: SignalRecord;
@@ -268,14 +511,16 @@ export class AnalysisService {
     }> = [];
 
     if (options.persistSignals && options.provenance.feedState === 'HEALTHY') {
-      for (const setup of step.setups) {
+      for (const setup of effectiveSetups) {
+        const astTrace = astTraceByKey.get(`${setup.poiId}:${setup.direction}`);
         const upserted = this.#persistSetup(
           setup,
           symbol,
           options.tf,
           strategy.strategyVersionId,
-          step.inputHash,
+          effectiveInputHash,
           options.provenance,
+          astTrace,
         );
         if (upserted.created || upserted.lifecycleChanged) {
           emittedSignals.push({
@@ -299,14 +544,14 @@ export class AnalysisService {
       provenance: options.provenance,
       strategyVersionId: strategy.strategyVersionId,
       evaluationNowUtc: step.evaluationNowUtc,
-      inputHash: step.inputHash,
+      inputHash: effectiveInputHash,
       explanationMode: 'DETERMINISTIC_ONLY',
       atrLatest: step.atrLatest,
       ltfBias: step.ltfBias,
       mtfConfluence: step.mtfConfluence,
-      overlays: step.overlays,
+      overlays: effectiveOverlays,
       activeSignal,
-      grades: step.grades,
+      grades: effectiveGrades,
       referenceLevels: step.referenceLevels,
     });
 
@@ -318,7 +563,7 @@ export class AnalysisService {
       tf: options.tf,
       strategyVersionId: strategy.strategyVersionId,
       evaluationNowUtcMs: step.evaluationNowUtc,
-      inputHash: step.inputHash,
+      inputHash: effectiveInputHash,
       snapshot: snapshotPayload,
     });
 
@@ -329,8 +574,8 @@ export class AnalysisService {
         payload: {
           symbol,
           tf: options.tf,
-          inputHash: step.inputHash,
-          overlayCount: step.overlays.length,
+          inputHash: effectiveInputHash,
+          overlayCount: effectiveOverlays.length,
           provenance: options.provenance,
         },
       });
@@ -340,11 +585,11 @@ export class AnalysisService {
         tf: options.tf,
         provenance: options.provenance,
         evaluationNowUtc: step.evaluationNowUtc,
-        inputHash: step.inputHash,
+        inputHash: effectiveInputHash,
         explanationMode: 'DETERMINISTIC_ONLY',
         ltfBias: step.ltfBias,
         mtfConfluence: step.mtfConfluence,
-        overlays: step.overlays,
+        overlays: effectiveOverlays,
         activeSignal,
       });
       this.#deps.wsHub.broadcastDelta(`overlays:${symbol}:${options.tf}`, wsOverlayData);
@@ -383,6 +628,7 @@ export class AnalysisService {
     strategyVersionId: string,
     inputHash: string,
     provenance: DataProvenance,
+    strategyAstTrace?: SignalEvidence['strategyAstTrace'],
   ): { signal: SignalRecord; created: boolean; lifecycleChanged: boolean } {
     const res = this.#deps.storage.repos.analysis.upsertSignal({
       provider: provenance.source,
@@ -414,6 +660,7 @@ export class AnalysisService {
         invalidatedAtUtc: setup.invalidatedAtUtc,
         expiredAtUtc: setup.expiredAtUtc,
         activeKillzones: [...setup.activeKillzones],
+        ...(strategyAstTrace ? { strategyAstTrace } : {}),
       },
       invalidationPrice: setup.invalidationPrice,
       entryPrice: setup.entryPrice,

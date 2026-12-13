@@ -1,6 +1,11 @@
 import { z } from 'zod';
-import { DecimalStringSchema, TimeframeSchema, UtcMsSchema } from './common.js';
-import { SetupDirectionSchema, SetupGradeSchema } from './analysis.js';
+import { DecimalStringSchema, TimeframeSchema, UlidSchema, UtcMsSchema } from './common.js';
+import {
+  SetupDirectionSchema,
+  SetupGradeSchema,
+  StrategySummarySchema,
+  StrategyVersionRecordSchema,
+} from './analysis.js';
 
 /**
  * Versioned Closed-World Strategy Rule AST DSL (`FEATURE_DEVELOPMENT.md §5.1`, `PRD.md §5.4`).
@@ -640,3 +645,167 @@ export const StrategyEvaluationResultSchema = z.object({
   matchedSetups: z.array(AstSetupEvaluationSchema),
 });
 export type StrategyEvaluationResult = z.infer<typeof StrategyEvaluationResultSchema>;
+
+/**
+ * Versioned prompt identifier for NL-to-AST rule translation (`INTEGRATIONS.md §7.3`).
+ */
+export const AI_RULE_TRANSLATE_PROMPT_VERSION = 'rule-translate-v1' as const;
+
+/**
+ * Closed-world bounded mechanical SMC parameter schema (`FEATURE_DEVELOPMENT.md §3`).
+ */
+export const StrategyMechanicalParamsSchema = z
+  .object({
+    swingLookback: z.number().int().min(3).max(10).default(5),
+    atrPeriod: z.number().int().min(7).max(30).default(14),
+    bosBreak: AstBreakModeSchema.default('body_close'),
+    chochBreak: AstBreakModeSchema.default('body_close'),
+    minDisplacementBodyAtr: z.number().finite().min(0.8).max(3.0).default(1.5),
+    minDisplacementBodyRatio: z.number().finite().min(0.5).max(0.9).default(0.65),
+    minFvgAtrMultiple: z.number().finite().min(0.1).max(1.0).default(0.25),
+    fvgMitigation: z.enum(['50_pct_ce', 'full_fill']).default('50_pct_ce'),
+    obSelection: z
+      .literal('last_opposite_candle_before_displacement')
+      .default('last_opposite_candle_before_displacement'),
+    liquidityEqualToleranceAtr: z.number().finite().min(0.05).max(0.3).default(0.1),
+    maxActiveZonesPerType: z.number().int().min(3).max(20).default(10),
+    maxSetupAgeBars: z.number().int().min(4).max(64).default(16),
+    priceScale: z.number().int().min(0).max(12).optional(),
+  })
+  .strict();
+export type StrategyMechanicalParams = z.infer<typeof StrategyMechanicalParamsSchema>;
+
+export const StrategySlugSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Expected lowercase kebab-case slug (3-64 chars)');
+
+export const CreateStrategyRequestSchema = z
+  .object({
+    name: z.string().trim().min(3).max(80),
+    slug: StrategySlugSchema.optional(),
+    description: z.string().trim().max(400).default(''),
+    params: z.record(z.string(), z.unknown()).default({}),
+    ruleAst: z.unknown(),
+  })
+  .strict();
+export type CreateStrategyRequest = z.infer<typeof CreateStrategyRequestSchema>;
+
+export const CreateStrategyVersionRequestSchema = z
+  .object({
+    params: z.record(z.string(), z.unknown()).default({}),
+    ruleAst: z.unknown(),
+  })
+  .strict();
+export type CreateStrategyVersionRequest = z.infer<typeof CreateStrategyVersionRequestSchema>;
+
+export const UpdateStrategyRequestSchema = z
+  .object({
+    name: z.string().trim().min(3).max(80).optional(),
+    description: z.string().trim().max(400).optional(),
+    isEnabled: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (val) => val.name !== undefined || val.description !== undefined || val.isEnabled !== undefined,
+    { message: 'At least one mutable strategy field (name, description, isEnabled) is required.' },
+  );
+export type UpdateStrategyRequest = z.infer<typeof UpdateStrategyRequestSchema>;
+
+export const CloneStrategyRequestSchema = z
+  .object({
+    name: z.string().trim().min(3).max(80).optional(),
+    slug: StrategySlugSchema.optional(),
+    description: z.string().trim().max(400).optional(),
+  })
+  .strict();
+export type CloneStrategyRequest = z.infer<typeof CloneStrategyRequestSchema>;
+
+export const ValidateStrategyRequestSchema = z
+  .object({
+    params: z.record(z.string(), z.unknown()).default({}),
+    ruleAst: z.unknown(),
+  })
+  .strict();
+export type ValidateStrategyRequest = z.infer<typeof ValidateStrategyRequestSchema>;
+
+export const ValidateStrategyResponseSchema = StrategyAstValidationResultSchema.extend({
+  resolvedParams: StrategyMechanicalParamsSchema.nullable(),
+  reverseTranslationPlainEnglish: z.string().nullable(),
+});
+export type ValidateStrategyResponse = z.infer<typeof ValidateStrategyResponseSchema>;
+
+export const StrategyIdParamsSchema = z.object({
+  id: UlidSchema,
+});
+export type StrategyIdParams = z.infer<typeof StrategyIdParamsSchema>;
+
+export const StrategiesListQuerySchema = z.object({
+  includeArchived: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+});
+export type StrategiesListQuery = z.infer<typeof StrategiesListQuerySchema>;
+
+export const StrategyDetailResponseSchema = z.object({
+  strategy: StrategySummarySchema,
+  versions: z.array(StrategyVersionRecordSchema),
+  reverseTranslationPlainEnglish: z.string().nullable(),
+});
+export type StrategyDetailResponse = z.infer<typeof StrategyDetailResponseSchema>;
+
+export const TranslateStrategyRequestSchema = z
+  .object({
+    description: z.string().trim().min(10).max(2000),
+    preferredTimeframes: z.array(TimeframeSchema).min(1).max(4).optional(),
+    preferredDirections: z.array(SetupDirectionSchema).min(1).max(2).optional(),
+    baseParams: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+export type TranslateStrategyRequest = z.infer<typeof TranslateStrategyRequestSchema>;
+
+export const AiRawStrategyDraftSchema = z
+  .object({
+    draftName: z.string().trim().min(3).max(80).optional(),
+    draftDescription: z.string().trim().max(400).optional(),
+    draftParams: z.record(z.string(), z.unknown()).default({}),
+    draftRuleAst: z.unknown(),
+    assumptions: z.array(z.string().trim().min(1).max(240)).max(8).default([]),
+  })
+  .strict();
+export type AiRawStrategyDraft = z.infer<typeof AiRawStrategyDraftSchema>;
+
+export const TranslateStrategyStatusSchema = z.enum(['VALID', 'REJECTED', 'UNAVAILABLE']);
+export type TranslateStrategyStatus = z.infer<typeof TranslateStrategyStatusSchema>;
+
+export const TranslateStrategyResultSchema = z.object({
+  status: TranslateStrategyStatusSchema,
+  promptVersion: z.string().trim().min(1).max(64),
+  provider: z.enum(['gemini', 'ollama', 'deterministic-only']),
+  model: z.string().trim().min(1).max(120),
+  generatedUtcMs: UtcMsSchema,
+  latencyMs: z.number().int().nonnegative(),
+  degradedReason: z.string().trim().min(1).nullable(),
+  draftName: z.string().trim().min(1).max(80).nullable(),
+  draftDescription: z.string().trim().max(400).nullable(),
+  draftParams: StrategyMechanicalParamsSchema.nullable(),
+  draftRuleAst: StrategyDslDocumentSchema.nullable(),
+  strategyHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable(),
+  reverseTranslationPlainEnglish: z.string().nullable(),
+  validationIssues: z.array(AstValidationIssueSchema),
+  assumptions: z.array(z.string()),
+  tokenUsage: z
+    .object({
+      inputTokens: z.number().int().nonnegative().nullable(),
+      outputTokens: z.number().int().nonnegative().nullable(),
+    })
+    .optional(),
+  caveat: z.string().min(1),
+});
+export type TranslateStrategyResult = z.infer<typeof TranslateStrategyResultSchema>;

@@ -8,6 +8,8 @@ import {
   type AiStatus,
   type Clock,
   type ExplainSignalInput,
+  type TranslateStrategyRequest,
+  type TranslateStrategyResult,
 } from '@liqora/contracts';
 import { CircuitBreaker, type CircuitBreakerOptions } from './circuit-breaker.js';
 import {
@@ -16,6 +18,11 @@ import {
 } from './grounding-validator.js';
 import { buildExplainSignalPrompt } from './prompt-builder.js';
 import { sanitizeAiErrorMessage } from './redaction.js';
+import {
+  executeStrategyTranslation,
+  type StrategyTranslationServiceOptions,
+  type TranslateStrategyOptions,
+} from './strategy-translator.js';
 import type { AiNarrativeProvider, AiTelemetryEvent } from './types.js';
 
 export const DEFAULT_AI_REQUEST_TIMEOUT_MS = 15_000;
@@ -346,5 +353,60 @@ export class AiExplanationService {
       degradedReason,
       explanation: fallbackExplanation,
     });
+  }
+
+  /**
+   * Translates a plain-language strategy description into a strictly bounded, Zod + AST validated
+   * `StrategyDslDocument` draft + deterministic plain-English reverse-translation.
+   * Never executes or returns unvalidated ASTs.
+   */
+  async translateStrategy(
+    rawInput: TranslateStrategyRequest,
+    options: TranslateStrategyOptions = {},
+  ): Promise<TranslateStrategyResult> {
+    return executeStrategyTranslation(
+      {
+        clock: this.#clock,
+        geminiProvider: this.#geminiProvider,
+        ollamaProvider: this.#ollamaProvider,
+        geminiBreaker: this.#geminiBreaker,
+        ollamaBreaker: this.#ollamaBreaker,
+        requestTimeoutMs: this.#requestTimeoutMs,
+        tryConsumeDailyCall: () => {
+          this.#syncDailyBudget();
+          if (this.#dailyCallsUsed >= this.#dailyCallCap) {
+            return false;
+          }
+          this.#dailyCallsUsed += 1;
+          return true;
+        },
+        emitTelemetry: (event) => this.#emit(event),
+      },
+      rawInput,
+      options,
+    );
+  }
+}
+
+/**
+ * Standalone NL-to-AST Strategy Translation coordinator sharing the same failover,
+ * circuit-breaker, daily budget, and strict Hard Validation Gate as `AiExplanationService`.
+ */
+export class StrategyTranslationService {
+  readonly #delegate: AiExplanationService;
+
+  constructor(options: StrategyTranslationServiceOptions) {
+    this.#delegate = new AiExplanationService(options);
+  }
+
+  getStatus(): AiServiceStatus {
+    return this.#delegate.getStatus();
+  }
+
+  translateStrategy(
+    rawInput: TranslateStrategyRequest,
+    options: TranslateStrategyOptions = {},
+  ): Promise<TranslateStrategyResult> {
+    return this.#delegate.translateStrategy(rawInput, options);
   }
 }
