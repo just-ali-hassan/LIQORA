@@ -454,7 +454,7 @@ export class SmcOverlayPrimitive implements ISeriesPrimitive<Time> {
     const timeScale = this.#chart.timeScale();
     const visibleRange = timeScale.getVisibleLogicalRange();
     const visibleBars = visibleRange ? visibleRange.to - visibleRange.from : this.#candles.length;
-    const showLabels = visibleBars <= 260;
+    const showLabels = visibleBars <= 450;
 
     const computed: ComputedItem[] = [];
 

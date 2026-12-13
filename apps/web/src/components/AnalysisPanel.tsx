@@ -125,7 +125,11 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
 
           {mtfConfluence && (
             <div className="mt-3 border-t border-border-subtle pt-2.5">
-              <MtfAlignmentStrip confluence={mtfConfluence} ltfLabel={activeTimeframe} />
+              <MtfAlignmentStrip
+                confluence={mtfConfluence}
+                ltfLabel={activeTimeframe}
+                columns={2}
+              />
             </div>
           )}
 

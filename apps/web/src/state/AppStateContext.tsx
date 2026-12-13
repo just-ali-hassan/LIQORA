@@ -356,6 +356,7 @@ export function AppStateProvider({
   });
   const activeScreenRef = useRef<ScreenId>(activeScreen);
   const chartFetchSeqRef = useRef(0);
+  const loadedChartKeyRef = useRef<string>('');
 
   useEffect(() => {
     activeViewRef.current = { symbol: activeSymbol, tf: activeTimeframe };
@@ -490,9 +491,14 @@ export function AppStateProvider({
         return;
       }
       const fetchId = ++chartFetchSeqRef.current;
+      const targetKey = `${symbol.toUpperCase()}:${tf}`;
       if (useSnapshot) {
         setIsResyncing(true);
       } else {
+        if (loadedChartKeyRef.current !== targetKey) {
+          setCandles([]);
+          setAnalysisSnapshot(null);
+        }
         setCandlesLoading(true);
         setCandlesError(null);
       }
@@ -508,6 +514,7 @@ export function AppStateProvider({
           if (fetchId !== chartFetchSeqRef.current) {
             return;
           }
+          loadedChartKeyRef.current = targetKey;
           setCandles(snap.candles);
           setCandlesError(null);
           if (analysis) {
@@ -534,6 +541,7 @@ export function AppStateProvider({
             return;
           }
           if (res.status === 'fulfilled') {
+            loadedChartKeyRef.current = targetKey;
             setCandles(res.value.candles);
             setCandlesError(null);
             setSystemStatus((prev) =>

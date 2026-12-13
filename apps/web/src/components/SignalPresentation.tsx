@@ -103,10 +103,10 @@ function BiasPill({ tfLabel, bias }: { readonly tfLabel: string; readonly bias: 
         : 'border-border-subtle text-neutral-text';
   return (
     <div
-      className={`flex items-center justify-between rounded-[6px] border bg-bg-base px-2 py-1 text-[11px] ${colorClass}`}
+      className={`flex items-center justify-between gap-1.5 rounded-[6px] border bg-bg-base px-2 py-1 text-[11px] ${colorClass}`}
     >
-      <span className="tabular-nums font-semibold text-text-secondary">{tfLabel}</span>
-      <span className="font-bold">{bias}</span>
+      <span className="tabular-nums shrink-0 font-semibold text-text-secondary">{tfLabel}</span>
+      <span className="truncate font-bold">{bias}</span>
     </div>
   );
 }
@@ -114,10 +114,14 @@ function BiasPill({ tfLabel, bias }: { readonly tfLabel: string; readonly bias: 
 export function MtfAlignmentStrip({
   confluence,
   ltfLabel = '15m',
+  columns = 4,
 }: {
   readonly confluence: MtfConfluence;
   readonly ltfLabel?: string;
+  readonly columns?: 2 | 4;
 }) {
+  const gridClass =
+    columns === 2 ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-2 gap-1.5 sm:grid-cols-4';
   return (
     <div className="space-y-2" data-testid="mtf-confluence-strip">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -127,11 +131,11 @@ export function MtfAlignmentStrip({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+      <div className={gridClass}>
         <BiasPill tfLabel="1D" bias={confluence.htfBias.byTimeframe['1D']} />
         <BiasPill tfLabel="4h" bias={confluence.htfBias.byTimeframe['4h']} />
         <BiasPill tfLabel="1h" bias={confluence.htfBias.byTimeframe['1h']} />
-        <BiasPill tfLabel={ltfLabel} bias={confluence.ltfBias} />
+        <BiasPill tfLabel={`LTF ${ltfLabel}`} bias={confluence.ltfBias} />
       </div>
     </div>
   );

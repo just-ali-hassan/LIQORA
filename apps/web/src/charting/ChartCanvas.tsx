@@ -120,6 +120,7 @@ export function ChartCanvas({
   const prevSeriesKeyRef = useRef<string>('');
   const prevCountRef = useRef<number>(0);
   const prevFirstTimeRef = useRef<number>(0);
+  const prevFirstCloseRef = useRef<string>('');
   const onCrosshairChangeRef = useRef(onCrosshairChange);
   useEffect(() => {
     onCrosshairChangeRef.current = onCrosshairChange;
@@ -257,6 +258,7 @@ export function ChartCanvas({
       prevSeriesKeyRef.current = '';
       prevCountRef.current = 0;
       prevFirstTimeRef.current = 0;
+      prevFirstCloseRef.current = '';
     };
     // Intentionally run once on mount; theme/tz/data updates go through applyOptions & series APIs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -356,14 +358,17 @@ export function ChartCanvas({
       volumeSeries.setData([]);
       prevCountRef.current = 0;
       prevFirstTimeRef.current = 0;
+      prevFirstCloseRef.current = '';
       return;
     }
 
     const seriesKey = `${symbol}:${tf}:${theme}:${colorBlindMode ? 'cb' : 'std'}`;
     const firstTime = candles[0]!.openTimeUtcMs;
+    const firstClose = candles[0]!.close;
     const isIncremental =
       prevSeriesKeyRef.current === seriesKey &&
       prevFirstTimeRef.current === firstTime &&
+      prevFirstCloseRef.current === firstClose &&
       prevCountRef.current > 0 &&
       (candles.length === prevCountRef.current || candles.length === prevCountRef.current + 1);
 
@@ -376,12 +381,14 @@ export function ChartCanvas({
       volumeSeries.setData(
         candles.map((c) => toVolumePoint(c, tokens.accentTeal, tokens.neutralState)),
       );
+      chart.priceScale('right').applyOptions({ autoScale: true });
       chart.timeScale().fitContent();
     }
 
     prevSeriesKeyRef.current = seriesKey;
     prevCountRef.current = candles.length;
     prevFirstTimeRef.current = firstTime;
+    prevFirstCloseRef.current = firstClose;
   }, [candles, colorBlindMode, symbol, tf, theme, tokens.accentTeal, tokens.neutralState]);
 
   // Sync deterministic SMC/ICT primitive overlays
