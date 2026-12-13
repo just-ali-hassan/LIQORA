@@ -1,0 +1,339 @@
+{
+  "name": "trend-bos-ob",
+  "description": "Clean structural trend with confirmed Swing High/Low, Bullish Order Block before displacement, Bullish BOS, and causal OB mitigation.",
+  "symbol": "TESTUSD",
+  "tf": "15m",
+  "strategyParams": {
+    "swingLookback": 5,
+    "atrPeriod": 14,
+    "bosBreak": "body_close",
+    "chochBreak": "body_close",
+    "minDisplacementBodyAtr": 1.5,
+    "minDisplacementBodyRatio": 0.65,
+    "obSelection": "last_opposite_candle_before_displacement",
+    "priceScale": 2
+  },
+  "candles": [
+    {
+      "openTimeUtcMs": 1780296000000,
+      "closeTimeUtcMs": 1780296900000,
+      "open": "100.00",
+      "high": "101.00",
+      "low": "99.50",
+      "close": "100.50",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780296900000,
+      "closeTimeUtcMs": 1780297800000,
+      "open": "100.50",
+      "high": "101.40",
+      "low": "100.10",
+      "close": "101.00",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780297800000,
+      "closeTimeUtcMs": 1780298700000,
+      "open": "101.00",
+      "high": "102.00",
+      "low": "100.60",
+      "close": "101.60",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780298700000,
+      "closeTimeUtcMs": 1780299600000,
+      "open": "101.60",
+      "high": "102.60",
+      "low": "101.20",
+      "close": "102.20",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780299600000,
+      "closeTimeUtcMs": 1780300500000,
+      "open": "102.20",
+      "high": "103.20",
+      "low": "101.80",
+      "close": "102.80",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780300500000,
+      "closeTimeUtcMs": 1780301400000,
+      "open": "102.80",
+      "high": "104.00",
+      "low": "102.40",
+      "close": "103.40",
+      "volume": "110.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780301400000,
+      "closeTimeUtcMs": 1780302300000,
+      "open": "103.40",
+      "high": "103.50",
+      "low": "102.00",
+      "close": "102.20",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780302300000,
+      "closeTimeUtcMs": 1780303200000,
+      "open": "102.20",
+      "high": "102.40",
+      "low": "101.00",
+      "close": "101.20",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780303200000,
+      "closeTimeUtcMs": 1780304100000,
+      "open": "101.20",
+      "high": "101.40",
+      "low": "100.00",
+      "close": "100.20",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780304100000,
+      "closeTimeUtcMs": 1780305000000,
+      "open": "100.20",
+      "high": "100.40",
+      "low": "99.00",
+      "close": "99.20",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780305000000,
+      "closeTimeUtcMs": 1780305900000,
+      "open": "99.20",
+      "high": "99.40",
+      "low": "98.00",
+      "close": "98.80",
+      "volume": "120.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780305900000,
+      "closeTimeUtcMs": 1780306800000,
+      "open": "98.80",
+      "high": "100.00",
+      "low": "98.60",
+      "close": "99.80",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780306800000,
+      "closeTimeUtcMs": 1780307700000,
+      "open": "99.80",
+      "high": "101.00",
+      "low": "99.60",
+      "close": "100.60",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780307700000,
+      "closeTimeUtcMs": 1780308600000,
+      "open": "100.60",
+      "high": "101.80",
+      "low": "100.40",
+      "close": "101.40",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780308600000,
+      "closeTimeUtcMs": 1780309500000,
+      "open": "101.40",
+      "high": "102.20",
+      "low": "100.80",
+      "close": "101.60",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780309500000,
+      "closeTimeUtcMs": 1780310400000,
+      "open": "101.60",
+      "high": "102.00",
+      "low": "100.60",
+      "close": "101.00",
+      "volume": "100.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780310400000,
+      "closeTimeUtcMs": 1780311300000,
+      "open": "101.00",
+      "high": "101.20",
+      "low": "99.60",
+      "close": "99.90",
+      "volume": "130.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780311300000,
+      "closeTimeUtcMs": 1780312200000,
+      "open": "99.90",
+      "high": "105.00",
+      "low": "99.80",
+      "close": "104.80",
+      "volume": "320.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780312200000,
+      "closeTimeUtcMs": 1780313100000,
+      "open": "104.80",
+      "high": "106.00",
+      "low": "104.20",
+      "close": "105.20",
+      "volume": "140.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780313100000,
+      "closeTimeUtcMs": 1780314000000,
+      "open": "105.20",
+      "high": "105.40",
+      "low": "103.80",
+      "close": "104.00",
+      "volume": "110.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780314000000,
+      "closeTimeUtcMs": 1780314900000,
+      "open": "104.00",
+      "high": "104.20",
+      "low": "102.60",
+      "close": "102.80",
+      "volume": "110.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780314900000,
+      "closeTimeUtcMs": 1780315800000,
+      "open": "102.80",
+      "high": "103.00",
+      "low": "101.60",
+      "close": "101.80",
+      "volume": "110.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780315800000,
+      "closeTimeUtcMs": 1780316700000,
+      "open": "101.80",
+      "high": "102.00",
+      "low": "101.30",
+      "close": "101.50",
+      "volume": "110.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780316700000,
+      "closeTimeUtcMs": 1780317600000,
+      "open": "101.50",
+      "high": "101.80",
+      "low": "101.25",
+      "close": "101.40",
+      "volume": "110.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780317600000,
+      "closeTimeUtcMs": 1780318500000,
+      "open": "101.40",
+      "high": "101.90",
+      "low": "100.30",
+      "close": "101.70",
+      "volume": "150.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780318500000,
+      "closeTimeUtcMs": 1780319400000,
+      "open": "101.70",
+      "high": "103.40",
+      "low": "101.60",
+      "close": "103.20",
+      "volume": "130.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780319400000,
+      "closeTimeUtcMs": 1780320300000,
+      "open": "103.20",
+      "high": "106.80",
+      "low": "103.00",
+      "close": "106.50",
+      "volume": "260.0",
+      "isClosed": true
+    }
+  ],
+  "expected": {
+    "swings": [
+      {
+        "kind": "SWING_HIGH",
+        "barIndex": 5,
+        "price": "104.00",
+        "anchorTimeUtc": 1780300500000,
+        "confirmedAtUtc": 1780305900000
+      },
+      {
+        "kind": "SWING_LOW",
+        "barIndex": 10,
+        "price": "98.00",
+        "anchorTimeUtc": 1780305000000,
+        "confirmedAtUtc": 1780310400000
+      },
+      {
+        "kind": "SWING_HIGH",
+        "barIndex": 18,
+        "price": "106.00",
+        "anchorTimeUtc": 1780312200000,
+        "confirmedAtUtc": 1780317600000
+      }
+    ],
+    "structureBreaks": [
+      {
+        "kind": "BOS",
+        "direction": "BULLISH",
+        "price": "104.00",
+        "anchorTimeUtc": 1780300500000,
+        "confirmedAtUtc": 1780312200000
+      },
+      {
+        "kind": "BOS",
+        "direction": "BULLISH",
+        "price": "106.00",
+        "anchorTimeUtc": 1780312200000,
+        "confirmedAtUtc": 1780320300000
+      }
+    ],
+    "orderBlock": {
+      "direction": "BULLISH",
+      "highPrice": "101.20",
+      "lowPrice": "99.60",
+      "anchorTimeUtc": 1780310400000,
+      "confirmedAtUtc": 1780312200000,
+      "mitigatedAtUtc": 1780318500000,
+      "status": "MITIGATED"
+    },
+    "ltfBias": "BULLISH"
+  }
+}

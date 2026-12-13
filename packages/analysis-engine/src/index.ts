@@ -1,47 +1,40 @@
-import type { Candle, ChartOverlay } from '@liqora/contracts';
-
-/**
- * Pure deterministic analysis engine contract (Phase 1A stub; Phase 3 implements SMC/ICT math).
- * Zero wall-clock reads (`Date.now()`) and zero `Math.random()`.
- */
-export interface StrategyVersionSpec {
-  readonly strategyVersionId: string;
-  readonly slug: string;
-  readonly versionNumber: number;
-  readonly engineSchemaVersion: number;
-  readonly params: Record<string, unknown>;
-}
-
-export interface ConfirmedHtfStructure {
-  readonly id: string;
-  readonly tf: '1h' | '4h' | '1D';
-  readonly kind: 'SWING_HIGH' | 'SWING_LOW' | 'BOS' | 'CHOCH' | 'OB' | 'FVG';
-  readonly direction: 'BULLISH' | 'BEARISH';
-  readonly anchorTimeUtc: number;
-  readonly confirmedAtUtc: number;
-}
-
-export interface AnalysisStepResult {
-  readonly overlays: readonly ChartOverlay[];
-  readonly setups: readonly unknown[];
-  readonly grades: readonly ('A+' | 'A' | 'B' | 'SKIP')[];
-  readonly inputHash: string;
-}
-
-export function onCandleClosed(
-  _windowUpToBarI: readonly Candle[],
-  htfStructures: readonly ConfirmedHtfStructure[],
-  _strategyVersion: StrategyVersionSpec,
-  nowBarCloseUtcMs: number,
-): AnalysisStepResult {
-  // Enforce anti-lookahead invariant even in Phase 1 stub.
-  const _confirmedHtf = htfStructures.filter((s) => s.confirmedAtUtc <= nowBarCloseUtcMs);
-  void _confirmedHtf;
-
-  return {
-    overlays: [],
-    setups: [],
-    grades: [],
-    inputHash: 'phase1-stub',
-  };
-}
+export {
+  DEFAULT_BASELINE_STRATEGY_VERSION,
+  DEFAULT_SMC_BASELINE_PARAMS,
+  type AnalysisStepResult,
+  type BreakMode,
+  type CandleInput,
+  type ConfirmedHtfStructure,
+  type EquilibriumZone,
+  type FairValueGap,
+  type FvgMitigationMode,
+  type HtfBiasSummary,
+  type KillzoneBarMatch,
+  type KillzoneId,
+  type KillzoneWindow,
+  type LiquidityPool,
+  type LiquiditySweep,
+  type NyTimeClassification,
+  type ObSelectionMode,
+  type OrderBlock,
+  type ReferenceLevel,
+  type ReferenceLevelKind,
+  type SessionName,
+  type SmcBaselineParams,
+  type StrategyVersionSpec,
+  type StructureBreak,
+  type SwingPoint,
+  type TrendBias,
+} from './types.js';
+export { buildChartOverlays, onCandleClosed, projectAnalysisAsOf } from './engine.js';
+export { classifyNyTimestamp, detectKillzonesAndReferenceLevels } from './killzones.js';
+export {
+  INTERNAL_PRICE_SCALE,
+  canonicalizeJson,
+  computeAnalysisInputHash,
+  computeWilderAtrScaled,
+  formatScaledBigInt,
+  parseDecimalToScaledBigInt,
+  resolveSmcParams,
+  toScaledCandles,
+} from './math.js';

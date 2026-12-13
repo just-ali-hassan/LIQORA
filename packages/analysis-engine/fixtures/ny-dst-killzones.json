@@ -1,0 +1,162 @@
+{
+  "name": "ny-dst-killzones",
+  "description": "EST/EDT spring-forward (2026-03-08) and fall-back (2026-11-01) Killzone & reference level boundaries.",
+  "cases": [
+    {
+      "label": "EST pre-spring London Open 02:00 EST (2026-03-07 07:00Z)",
+      "utcIso": "2026-03-07T07:00:00Z",
+      "expected": {
+        "nyDate": "2026-03-07",
+        "nyHour": 2,
+        "nyMinute": 0,
+        "isEdt": false,
+        "session": "LONDON",
+        "activeKillzones": ["LONDON_OPEN"]
+      }
+    },
+    {
+      "label": "EST pre-spring NY AM + Silver Bullet 10:15 EST (2026-03-07 15:15Z)",
+      "utcIso": "2026-03-07T15:15:00Z",
+      "expected": {
+        "nyDate": "2026-03-07",
+        "nyHour": 10,
+        "nyMinute": 15,
+        "isEdt": false,
+        "session": "NY_AM",
+        "activeKillzones": ["NY_AM", "NY_SILVER_BULLET"]
+      }
+    },
+    {
+      "label": "Spring-forward boundary 01:45 EST (2026-03-08 06:45Z)",
+      "utcIso": "2026-03-08T06:45:00Z",
+      "expected": {
+        "nyDate": "2026-03-08",
+        "nyHour": 1,
+        "nyMinute": 45,
+        "isEdt": false,
+        "session": "OFF_SESSION",
+        "activeKillzones": []
+      }
+    },
+    {
+      "label": "Spring-forward jump 03:00 EDT (2026-03-08 07:00Z)",
+      "utcIso": "2026-03-08T07:00:00Z",
+      "expected": {
+        "nyDate": "2026-03-08",
+        "nyHour": 3,
+        "nyMinute": 0,
+        "isEdt": true,
+        "session": "LONDON",
+        "activeKillzones": ["LONDON_OPEN"]
+      }
+    },
+    {
+      "label": "Post-spring EDT London Open 02:00 EDT (2026-03-09 06:00Z)",
+      "utcIso": "2026-03-09T06:00:00Z",
+      "expected": {
+        "nyDate": "2026-03-09",
+        "nyHour": 2,
+        "nyMinute": 0,
+        "isEdt": true,
+        "session": "LONDON",
+        "activeKillzones": ["LONDON_OPEN"]
+      }
+    },
+    {
+      "label": "Post-spring EDT NY AM 08:30 EDT (2026-03-09 12:30Z)",
+      "utcIso": "2026-03-09T12:30:00Z",
+      "expected": {
+        "nyDate": "2026-03-09",
+        "nyHour": 8,
+        "nyMinute": 30,
+        "isEdt": true,
+        "session": "NY_AM",
+        "activeKillzones": ["NY_AM"]
+      }
+    },
+    {
+      "label": "Post-spring EDT NY PM + Silver Bullet 14:30 EDT (2026-03-09 18:30Z)",
+      "utcIso": "2026-03-09T18:30:00Z",
+      "expected": {
+        "nyDate": "2026-03-09",
+        "nyHour": 14,
+        "nyMinute": 30,
+        "isEdt": true,
+        "session": "NY_PM",
+        "activeKillzones": ["NY_PM", "NY_SILVER_BULLET"]
+      }
+    },
+    {
+      "label": "Post-spring EDT Asian 20:00 EDT (2026-03-10 00:00Z)",
+      "utcIso": "2026-03-10T00:00:00Z",
+      "expected": {
+        "nyDate": "2026-03-09",
+        "nyHour": 20,
+        "nyMinute": 0,
+        "isEdt": true,
+        "session": "ASIAN",
+        "activeKillzones": ["ASIAN"]
+      }
+    },
+    {
+      "label": "Fall-back boundary 01:45 EDT (2026-11-01 05:45Z)",
+      "utcIso": "2026-11-01T05:45:00Z",
+      "expected": {
+        "nyDate": "2026-11-01",
+        "nyHour": 1,
+        "nyMinute": 45,
+        "isEdt": true,
+        "session": "OFF_SESSION",
+        "activeKillzones": []
+      }
+    },
+    {
+      "label": "Fall-back repeat 01:00 EST (2026-11-01 06:00Z)",
+      "utcIso": "2026-11-01T06:00:00Z",
+      "expected": {
+        "nyDate": "2026-11-01",
+        "nyHour": 1,
+        "nyMinute": 0,
+        "isEdt": false,
+        "session": "OFF_SESSION",
+        "activeKillzones": []
+      }
+    },
+    {
+      "label": "Post-fall-back EST London Open 02:00 EST (2026-11-02 07:00Z)",
+      "utcIso": "2026-11-02T07:00:00Z",
+      "expected": {
+        "nyDate": "2026-11-02",
+        "nyHour": 2,
+        "nyMinute": 0,
+        "isEdt": false,
+        "session": "LONDON",
+        "activeKillzones": ["LONDON_OPEN"]
+      }
+    },
+    {
+      "label": "Post-fall-back EST NY AM 08:30 EST (2026-11-02 13:30Z)",
+      "utcIso": "2026-11-02T13:30:00Z",
+      "expected": {
+        "nyDate": "2026-11-02",
+        "nyHour": 8,
+        "nyMinute": 30,
+        "isEdt": false,
+        "session": "NY_AM",
+        "activeKillzones": ["NY_AM"]
+      }
+    },
+    {
+      "label": "Post-fall-back EST Asian 20:00 EST (2026-11-03 01:00Z)",
+      "utcIso": "2026-11-03T01:00:00Z",
+      "expected": {
+        "nyDate": "2026-11-02",
+        "nyHour": 20,
+        "nyMinute": 0,
+        "isEdt": false,
+        "session": "ASIAN",
+        "activeKillzones": ["ASIAN"]
+      }
+    }
+  ]
+}

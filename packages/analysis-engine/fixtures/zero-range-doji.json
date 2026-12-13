@@ -1,0 +1,203 @@
+{
+  "name": "zero-range-doji",
+  "description": "Zero-range dojis and flat candles verifying division-by-zero and ATR=0 edge guards.",
+  "symbol": "TESTUSD",
+  "tf": "15m",
+  "strategyParams": {
+    "swingLookback": 5,
+    "atrPeriod": 14,
+    "priceScale": 2
+  },
+  "candles": [
+    {
+      "openTimeUtcMs": 1780468800000,
+      "closeTimeUtcMs": 1780469700000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780469700000,
+      "closeTimeUtcMs": 1780470600000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780470600000,
+      "closeTimeUtcMs": 1780471500000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780471500000,
+      "closeTimeUtcMs": 1780472400000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780472400000,
+      "closeTimeUtcMs": 1780473300000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780473300000,
+      "closeTimeUtcMs": 1780474200000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780474200000,
+      "closeTimeUtcMs": 1780475100000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780475100000,
+      "closeTimeUtcMs": 1780476000000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780476000000,
+      "closeTimeUtcMs": 1780476900000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780476900000,
+      "closeTimeUtcMs": 1780477800000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780477800000,
+      "closeTimeUtcMs": 1780478700000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780478700000,
+      "closeTimeUtcMs": 1780479600000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780479600000,
+      "closeTimeUtcMs": 1780480500000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780480500000,
+      "closeTimeUtcMs": 1780481400000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780481400000,
+      "closeTimeUtcMs": 1780482300000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780482300000,
+      "closeTimeUtcMs": 1780483200000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780483200000,
+      "closeTimeUtcMs": 1780484100000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1780484100000,
+      "closeTimeUtcMs": 1780485000000,
+      "open": "50000.00",
+      "high": "50000.00",
+      "low": "50000.00",
+      "close": "50000.00",
+      "volume": "0.0",
+      "isClosed": true
+    }
+  ],
+  "expected": {
+    "atrLatest": "0.00",
+    "swingsCount": 0,
+    "structureBreaksCount": 0,
+    "orderBlocksCount": 0,
+    "fairValueGapsCount": 0,
+    "liquidityPoolsCount": 0,
+    "equilibriumZone": null,
+    "ltfBias": "NEUTRAL"
+  }
+}
