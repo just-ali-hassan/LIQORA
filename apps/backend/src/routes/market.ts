@@ -3,15 +3,18 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import {
   MarketCandlesQuerySchema,
   MarketCandlesResponseSchema,
+  MarketProviderInfoSchema,
   MarketSnapshotQuerySchema,
   MarketSnapshotSchema,
   UpdateWatchlistRequestSchema,
   WatchlistItemSchema,
+  z,
+  type Candle,
   type Clock,
 } from '@liqora/contracts';
 import {
   STARTER_SYMBOL_SPECS,
-  type MockMarketDataAdapter,
+  type HybridMarketDataRouter,
   type StarterWatchlistSymbol,
 } from '@liqora/market-data';
 import type { StorageRuntime } from '@liqora/storage';
@@ -22,7 +25,7 @@ import { sendDomainError, sendSuccess } from './helpers.js';
 export interface MarketRouteDeps {
   clock: Clock;
   storage: StorageRuntime;
-  marketAdapter: MockMarketDataAdapter;
+  marketAdapter: HybridMarketDataRouter;
   ringBuffer: CandleRingBuffer;
   wsHub: WsHub;
   getWatchlistSymbols: () => readonly string[];
@@ -31,6 +34,13 @@ export interface MarketRouteDeps {
 
 export function registerMarketRoutes(app: FastifyInstance, deps: MarketRouteDeps): void {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
+
+  typedApp.get('/api/v1/market/providers', async (request, reply) => {
+    const providers = z
+      .array(MarketProviderInfoSchema)
+      .parse(deps.marketAdapter.listProviders(deps.getWatchlistSymbols()));
+    return sendSuccess(request, reply, deps.clock, providers);
+  });
 
   typedApp.get('/api/v1/watchlist', async (request, reply) => {
     const instruments = deps.storage.repos.instruments.list();
@@ -128,13 +138,44 @@ export function registerMarketRoutes(app: FastifyInstance, deps: MarketRouteDeps
 
       const fromUtcMs = request.query.fromUtcMs ?? Math.max(0, nowUtcMs - defaultLookbackMs);
       const toUtcMs = request.query.toUtcMs ?? nowUtcMs;
-      const candles = await deps.marketAdapter.getHistory(symbol, tf, {
-        fromUtcMs,
-        toUtcMs,
-        limit: request.query.limit,
-      });
+      const providerId = deps.marketAdapter.resolveProviderId(symbol);
 
-      deps.ringBuffer.seed(deps.marketAdapter.id, symbol, tf, candles);
+      let candles: Candle[];
+      try {
+        candles = await deps.marketAdapter.getHistory(symbol, tf, {
+          fromUtcMs,
+          toUtcMs,
+          limit: request.query.limit,
+        });
+      } catch {
+        if (providerId === 'mock-seeded') {
+          return sendDomainError(
+            request,
+            reply,
+            'FEED_STALE',
+            `Market history unavailable for ${symbol} ${tf}.`,
+          );
+        }
+        const persisted = deps.storage.repos.candles.queryCandles({
+          provider: providerId,
+          symbol,
+          tf,
+          fromUtcMs,
+          toUtcMs,
+          limit: request.query.limit,
+        });
+        if (persisted.length === 0) {
+          return sendDomainError(
+            request,
+            reply,
+            'FEED_STALE',
+            `Verified feed unavailable for ${symbol} ${tf} and no cached candles exist.`,
+          );
+        }
+        candles = persisted;
+      }
+
+      deps.ringBuffer.seed(providerId, symbol, tf, candles);
       const provenance = deps.marketAdapter.getProvenance(symbol);
 
       const responsePayload = MarketCandlesResponseSchema.parse({
@@ -160,20 +201,49 @@ export function registerMarketRoutes(app: FastifyInstance, deps: MarketRouteDeps
       const tf = request.query.tf;
       const nowUtcMs = deps.clock.nowUtcMs();
       const lookbackMs = tf === '1D' ? 60 * 24 * 60 * 60 * 1000 : 4 * 24 * 60 * 60 * 1000;
+      const fromUtcMs = Math.max(0, nowUtcMs - lookbackMs);
+      const providerId = deps.marketAdapter.resolveProviderId(symbol);
 
-      let candles = [...deps.ringBuffer.get(deps.marketAdapter.id, symbol, tf)];
+      let candles = [...deps.ringBuffer.get(providerId, symbol, tf)];
       if (candles.length < 3) {
         const latestBuffered = candles.at(-1);
-        candles = await deps.marketAdapter.getHistory(symbol, tf, {
-          fromUtcMs: Math.max(0, nowUtcMs - lookbackMs),
-          toUtcMs: nowUtcMs,
-          limit: 500,
-        });
-        deps.ringBuffer.seed(deps.marketAdapter.id, symbol, tf, candles);
-        if (latestBuffered) {
-          deps.ringBuffer.upsertCandle(deps.marketAdapter.id, symbol, tf, latestBuffered);
-          candles = [...deps.ringBuffer.get(deps.marketAdapter.id, symbol, tf)];
+
+        let loaded: Candle[] = [];
+        if (providerId !== 'mock-seeded') {
+          loaded = deps.storage.repos.candles.queryCandles({
+            provider: providerId,
+            symbol,
+            tf,
+            fromUtcMs,
+            toUtcMs: nowUtcMs,
+            limit: 500,
+          });
         }
+
+        if (loaded.length < 3) {
+          try {
+            loaded = await deps.marketAdapter.getHistory(symbol, tf, {
+              fromUtcMs,
+              toUtcMs: nowUtcMs,
+              limit: 500,
+            });
+          } catch {
+            if (loaded.length === 0) {
+              return sendDomainError(
+                request,
+                reply,
+                'FEED_STALE',
+                `Market snapshot unavailable for ${symbol} ${tf}.`,
+              );
+            }
+          }
+        }
+
+        deps.ringBuffer.seed(providerId, symbol, tf, loaded);
+        if (latestBuffered) {
+          deps.ringBuffer.upsertCandle(providerId, symbol, tf, latestBuffered);
+        }
+        candles = [...deps.ringBuffer.get(providerId, symbol, tf)];
       }
 
       const cursor = deps.wsHub.getTopicCursor(`market:${symbol}:${tf}`);

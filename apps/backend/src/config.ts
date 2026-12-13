@@ -21,6 +21,9 @@ const EnvInputSchema = z.object({
   ALLOW_INSECURE_LAN_HTTP: BooleanEnvSchema,
   LIQORA_PIN_HASH: z.string().trim().optional(),
   LIVE_TRADING_ENABLED: BooleanEnvSchema,
+  BINANCE_PUBLIC_ENABLED: BooleanEnvSchema,
+  BINANCE_REST_BASE_URL: z.string().trim().default('https://api.binance.com'),
+  BINANCE_WS_BASE_URL: z.string().trim().default('wss://stream.binance.com:9443'),
   GEMINI_API_KEY: z.string().trim().optional(),
   GEMINI_MODEL: z.string().trim().default('gemini-2.5-flash'),
   OLLAMA_BASE_URL: z.string().trim().default('http://127.0.0.1:11434'),
@@ -43,7 +46,11 @@ export interface BackendConfig {
   readonly allowInsecureLanHttp: boolean;
   readonly pinConfigured: boolean;
   readonly liveTradingEnabled: boolean;
+  readonly binancePublicEnabled: boolean;
+  readonly binanceRestBaseUrl: string;
+  readonly binanceWsBaseUrl: string;
   readonly providersConfigured: {
+    readonly binancePublic: boolean;
     readonly gemini: boolean;
     readonly ollama: boolean;
     readonly mt5Sidecar: boolean;
@@ -130,6 +137,10 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
     options.overrides?.pinConfigured ??
     Boolean(parsed.LIQORA_PIN_HASH && parsed.LIQORA_PIN_HASH.length > 0);
   const liveTradingEnabled = options.overrides?.liveTradingEnabled ?? parsed.LIVE_TRADING_ENABLED;
+  const binancePublicEnabled =
+    options.overrides?.binancePublicEnabled ?? parsed.BINANCE_PUBLIC_ENABLED;
+  const binanceRestBaseUrl = options.overrides?.binanceRestBaseUrl ?? parsed.BINANCE_REST_BASE_URL;
+  const binanceWsBaseUrl = options.overrides?.binanceWsBaseUrl ?? parsed.BINANCE_WS_BASE_URL;
 
   // Fail-closed security invariants (`AUTHENTICATION_AND_SECURITY.md §4`)
   if (allowInsecureLanHttp && liveTradingEnabled) {
@@ -189,7 +200,11 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
     allowInsecureLanHttp,
     pinConfigured,
     liveTradingEnabled,
+    binancePublicEnabled,
+    binanceRestBaseUrl,
+    binanceWsBaseUrl,
     providersConfigured: {
+      binancePublic: binancePublicEnabled,
       gemini: Boolean(parsed.GEMINI_API_KEY && parsed.GEMINI_API_KEY.length > 0),
       ollama: parsed.OLLAMA_BASE_URL.length > 0,
       mt5Sidecar: parsed.MT5_SIDECAR_ENABLED,

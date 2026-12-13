@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  foreignKey,
   index,
   integer,
   primaryKey,
@@ -10,8 +11,9 @@ import {
 } from 'drizzle-orm/sqlite-core';
 
 /**
- * Phase 1 SQLite Schema (`DATABASE.md §6.1, §6.7, §11`):
+ * Phase 1 & Phase 2 SQLite Schema (`DATABASE.md §6.1, §6.7, §11`):
  *   - instruments
+ *   - candles (Phase 2 — verified finalized bars only)
  *   - settings
  *   - risk_state
  *   - audit_events (trigger-locked append-only + hash-chained)
@@ -46,6 +48,35 @@ export const instruments = sqliteTable(
     check('chk_instruments_qty_scale', sql`${table.qtyScale} >= 0 AND ${table.qtyScale} <= 12`),
     check('chk_instruments_is_watchlist', sql`${table.isWatchlist} IN (0, 1)`),
     check('chk_instruments_is_enabled', sql`${table.isEnabled} IN (0, 1)`),
+  ],
+);
+
+export const candles = sqliteTable(
+  'candles',
+  {
+    provider: text('provider').notNull(),
+    symbol: text('symbol').notNull(),
+    tf: text('tf').notNull(),
+    openTimeUtcMs: integer('open_time_utc_ms').notNull(),
+    closeTimeUtcMs: integer('close_time_utc_ms').notNull(),
+    openScaled: integer('open_scaled').notNull(),
+    highScaled: integer('high_scaled').notNull(),
+    lowScaled: integer('low_scaled').notNull(),
+    closeScaled: integer('close_scaled').notNull(),
+    volume: text('volume').notNull(),
+    ingestedUtcMs: integer('ingested_utc_ms').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.provider, table.symbol, table.tf, table.openTimeUtcMs] }),
+    foreignKey({
+      columns: [table.provider, table.symbol],
+      foreignColumns: [instruments.provider, instruments.symbol],
+    }),
+    index('idx_candles_lookup').on(table.provider, table.symbol, table.tf, table.openTimeUtcMs),
+    check('chk_candles_provider_not_mock', sql`${table.provider} NOT IN ('mock', 'mock-seeded')`),
+    check('chk_candles_tf', sql`${table.tf} IN ('15m','1h','4h','1D')`),
+    check('chk_candles_close_after_open', sql`${table.closeTimeUtcMs} > ${table.openTimeUtcMs}`),
+    check('chk_candles_high_ge_low', sql`${table.highScaled} >= ${table.lowScaled}`),
   ],
 );
 

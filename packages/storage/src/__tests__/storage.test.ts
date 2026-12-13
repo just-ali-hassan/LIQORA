@@ -376,4 +376,155 @@ describe('@liqora/storage Phase 1 persistence', () => {
       runtime.close();
     }
   });
+
+  it('persists verified closed candles, enforces composite upsert & non-mock constraints, and prunes 15m retention >730d', async () => {
+    const dbPath = createRepoTmpDbPath('candles-repo');
+    const nowUtcMs = Date.UTC(2026, 11, 13, 12, 0, 0);
+    const runtime = await bootStorage({
+      dbPath,
+      clock: { nowUtcMs: () => nowUtcMs },
+    });
+
+    try {
+      const step15m = 15 * 60 * 1000;
+      const t0 = nowUtcMs - 2 * step15m;
+      const t1 = nowUtcMs - step15m;
+      const expired15mOpen = nowUtcMs - 731 * 24 * 60 * 60 * 1000;
+      const retained1hOpen = nowUtcMs - 800 * 24 * 60 * 60 * 1000;
+
+      // Rejects mock providers & unclosed forming candles
+      expect(() =>
+        runtime.repos.candles.upsertClosedCandles('mock-seeded', 'BTCUSDT', '15m', [
+          {
+            openTimeUtcMs: t0,
+            closeTimeUtcMs: t0 + step15m,
+            open: '94000.00',
+            high: '94100.00',
+            low: '93950.00',
+            close: '94050.00',
+            volume: '12.5',
+            isClosed: true,
+          },
+        ]),
+      ).toThrow(/forbids persisting mock provider/);
+
+      expect(() =>
+        runtime.repos.candles.upsertClosedCandles('binance-public', 'BTCUSDT', '15m', [
+          {
+            openTimeUtcMs: t0,
+            closeTimeUtcMs: t0 + step15m,
+            open: '94000.00',
+            high: '94100.00',
+            low: '93950.00',
+            close: '94050.00',
+            volume: '12.5',
+            isClosed: false,
+          },
+        ]),
+      ).toThrow(/unclosed forming candle/);
+
+      // Upsert closed candles including duplicate openTimeUtcMs update
+      runtime.repos.candles.upsertClosedCandles('binance-public', 'BTCUSDT', '15m', [
+        {
+          openTimeUtcMs: expired15mOpen,
+          closeTimeUtcMs: expired15mOpen + step15m,
+          open: '60000.00',
+          high: '60100.00',
+          low: '59900.00',
+          close: '60050.00',
+          volume: '10.0',
+          isClosed: true,
+        },
+        {
+          openTimeUtcMs: t0,
+          closeTimeUtcMs: t0 + step15m,
+          open: '94000.00',
+          high: '94100.00',
+          low: '93950.00',
+          close: '94050.00',
+          volume: '12.5',
+          isClosed: true,
+        },
+        {
+          openTimeUtcMs: t1,
+          closeTimeUtcMs: t1 + step15m,
+          open: '94050.00',
+          high: '94200.00',
+          low: '94000.00',
+          close: '94180.25',
+          volume: '18.25',
+          isClosed: true,
+        },
+      ]);
+
+      // Upsert idempotent update on t1
+      runtime.repos.candles.upsertClosedCandles('binance-public', 'BTCUSDT', '15m', [
+        {
+          openTimeUtcMs: t1,
+          closeTimeUtcMs: t1 + step15m,
+          open: '94050.00',
+          high: '94250.00',
+          low: '94000.00',
+          close: '94220.50',
+          volume: '19.75',
+          isClosed: true,
+        },
+      ]);
+
+      runtime.repos.candles.upsertClosedCandles('binance-public', 'BTCUSDT', '1h', [
+        {
+          openTimeUtcMs: retained1hOpen,
+          closeTimeUtcMs: retained1hOpen + 60 * 60 * 1000,
+          open: '50000.00',
+          high: '50200.00',
+          low: '49900.00',
+          close: '50100.00',
+          volume: '45.0',
+          isClosed: true,
+        },
+      ]);
+
+      expect(runtime.repos.candles.countCandles('binance-public', 'BTCUSDT', '15m')).toBe(3);
+      expect(runtime.repos.candles.getLatestOpenTimeUtcMs('binance-public', 'BTCUSDT', '15m')).toBe(
+        t1,
+      );
+
+      const queried = runtime.repos.candles.queryCandles({
+        provider: 'binance-public',
+        symbol: 'BTCUSDT',
+        tf: '15m',
+        fromUtcMs: t0,
+        toUtcMs: t1,
+        limit: 10,
+      });
+      expect(queried).toHaveLength(2);
+      expect(queried[1]?.high).toBe('94250.00');
+      expect(queried[1]?.close).toBe('94220.50');
+
+      // Retention pruning: deletes 15m > 730d, keeps 1h indefinitely
+      const pruned = runtime.repos.candles.pruneExpired15mCandles(nowUtcMs);
+      expect(pruned).toBe(1);
+      expect(runtime.repos.candles.countCandles('binance-public', 'BTCUSDT', '15m')).toBe(2);
+      expect(runtime.repos.candles.countCandles('binance-public', 'BTCUSDT', '1h')).toBe(1);
+    } finally {
+      runtime.close();
+    }
+
+    // Raw SQL check on CHECK(provider NOT IN ('mock', 'mock-seeded'))
+    const rawDb = new Database(dbPath);
+    try {
+      expect(() => {
+        rawDb
+          .prepare(
+            `INSERT INTO candles (
+              provider, symbol, tf, open_time_utc_ms, close_time_utc_ms,
+              open_scaled, high_scaled, low_scaled, close_scaled, volume, ingested_utc_ms
+            ) VALUES ('mock', 'BTCUSDT', '15m', 1000, 2000, 100, 110, 90, 105, '1.0', 3000)`,
+          )
+          .run();
+      }).toThrow(/CHECK constraint failed/);
+    } finally {
+      rawDb.close();
+    }
+  });
 });

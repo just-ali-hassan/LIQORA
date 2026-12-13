@@ -144,7 +144,7 @@ Stores finalized closed candles from verified providers only.
 
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
-| `provider` | `TEXT` | `NOT NULL, CHECK(provider != 'mock')` | Verified provider ID |
+| `provider` | `TEXT` | `NOT NULL, CHECK(provider NOT IN ('mock', 'mock-seeded'))` | Verified provider ID |
 | `symbol` | `TEXT` | `NOT NULL` | Instrument symbol |
 | `tf` | `TEXT` | `NOT NULL, CHECK(tf IN ('15m','1h','4h','1D'))` | Candle timeframe |
 | `open_time_utc_ms` | `INTEGER` | `NOT NULL` | Bar open UTC epoch ms |
@@ -620,7 +620,7 @@ If an external actor alters or deletes a historical row, boot verification detec
 
 | Repository Module | Accessible Tables | Allowed Consumers |
 | :--- | :--- | :--- |
-| `MarketDataRepo` | `instruments`, `candles` | Market-data sync & Backtester |
+| `MarketDataRepo` (`InstrumentsRepo`, `CandlesRepo`) | `instruments`, `candles` | Market-data sync & Backtester |
 | `AnalysisRepo` | `strategies`, `strategy_versions`, `signals` | Strategy Builder, Analysis Orchestrator |
 | `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read) | Backtesting Engine |
 | `PaperTradingRepo` | `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills`, `risk_state (scope='PAPER')` | `PaperExecutionAdapter`, Replay |

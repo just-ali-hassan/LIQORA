@@ -45,7 +45,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
           lastVerifiedUtcMs: null,
         },
         binancePublic: {
-          configured: false,
+          configured: deps.config.providersConfigured.binancePublic,
           permissionScope: 'public-read-only-phase2',
           lastVerifiedUtcMs: null,
         },

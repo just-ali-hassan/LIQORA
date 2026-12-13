@@ -24,4 +24,5 @@ export {
 export { SettingsRepo, type PersistedSetting } from './repos/settings-repo.js';
 export { RiskStateRepo } from './repos/risk-state-repo.js';
 export { InstrumentsRepo } from './repos/instruments-repo.js';
+export { CandlesRepo, type QueryCandlesInput } from './repos/candles-repo.js';
 export * as storageSchema from './schema.js';

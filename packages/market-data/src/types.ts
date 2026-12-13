@@ -126,6 +126,12 @@ export interface TransportHealth {
   readonly connected: boolean;
 }
 
+export interface LatestQuote {
+  readonly lastPrice: string;
+  readonly change24hPct: number;
+  readonly provenance: DataProvenance;
+}
+
 export interface MarketDataAdapter {
   readonly id: string;
   readonly provenance: ProvenanceKind;
@@ -138,6 +144,7 @@ export interface MarketDataAdapter {
   ): Promise<UnsubscribeFn>;
   getSessionCalendar(symbol: string): SessionCalendar;
   getProvenance(symbol: string): DataProvenance;
+  getLatestQuote?(symbol: string): LatestQuote;
   getScenario?(): MockScenario;
   getTransportHealth(): TransportHealth;
   close(): Promise<void>;

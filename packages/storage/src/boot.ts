@@ -11,6 +11,7 @@ import {
   runQuickCheck,
 } from './connection.js';
 import { AuditRepo } from './repos/audit-repo.js';
+import { CandlesRepo } from './repos/candles-repo.js';
 import { InstrumentsRepo } from './repos/instruments-repo.js';
 import { RiskStateRepo } from './repos/risk-state-repo.js';
 import { SettingsRepo } from './repos/settings-repo.js';
@@ -52,6 +53,7 @@ export interface StorageRuntime {
     readonly settings: SettingsRepo;
     readonly riskState: RiskStateRepo;
     readonly instruments: InstrumentsRepo;
+    readonly candles: CandlesRepo;
   };
   quickCheck(): string;
   createBackup(destPath: string): Promise<string>;
@@ -189,6 +191,7 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
     }
 
     const settingsRepo = new SettingsRepo(conn.sqlite, auditRepo, clock);
+    const candlesRepo = new CandlesRepo(conn.sqlite, clock);
 
     return {
       dbPath: conn.dbPath,
@@ -205,6 +208,7 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
         settings: settingsRepo,
         riskState: riskStateRepo,
         instruments: instrumentsRepo,
+        candles: candlesRepo,
       },
       quickCheck: () => runQuickCheck(conn.sqlite),
       createBackup: (destPath: string) => createOnlineBackup(conn.sqlite, destPath),

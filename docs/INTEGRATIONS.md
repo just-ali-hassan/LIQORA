@@ -178,6 +178,7 @@ Two integration candidates will be evaluated during the Phase 2b spike:
 | Variable | Secret? | Default | Purpose |
 | :--- | :--- | :--- | :--- |
 | `MOCK_SCENARIO` | No | `normal` | Selects deterministic mock scenario (`normal`, `liquidity_sweep`, `stale_dropout`, `market_closed`) |
+| `BINANCE_PUBLIC_ENABLED` | No | `false` | Enables keyless read-only `BinancePublicAdapter` for `BTCUSDT`, `ETHUSDT`, `SOLUSDT` |
 | `BINANCE_REST_BASE_URL` | No | `https://api.binance.com` | Primary Spot REST base (mirror override supported) |
 | `BINANCE_WS_BASE_URL` | No | `wss://stream.binance.com:9443` | Primary Spot WS stream endpoint |
 | `BINANCE_TESTNET_ENABLED` | No | `false` | Routes Phase 8 staging execution tests to `testnet.binance.vision` |

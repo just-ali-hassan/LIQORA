@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AssetClassSchema, DecimalStringSchema, TimeframeSchema, UtcMsSchema } from './common.js';
-import { DataProvenanceSchema } from './provenance.js';
+import { DataProvenanceSchema, FeedStateSchema, ProvenanceKindSchema } from './provenance.js';
 
 /**
  * Persisted instrument metadata record (`instruments` table).
@@ -140,3 +140,21 @@ export const MarketSnapshotQuerySchema = z.object({
   tf: TimeframeSchema,
 });
 export type MarketSnapshotQuery = z.infer<typeof MarketSnapshotQuerySchema>;
+
+/**
+ * Adapter metadata returned by `GET /api/v1/market/providers` (`API.md §5.2`).
+ * Never contains secrets or credentials.
+ */
+export const MarketProviderInfoSchema = z.object({
+  id: z.string().min(1),
+  provenance: ProvenanceKindSchema,
+  feedState: FeedStateSchema,
+  configured: z.boolean(),
+  symbols: z.array(z.string().min(1)),
+  capabilities: z.object({
+    supportedTimeframes: z.array(TimeframeSchema),
+    supportsLiveStream: z.boolean(),
+    hasScheduledClosures: z.boolean(),
+  }),
+});
+export type MarketProviderInfo = z.infer<typeof MarketProviderInfoSchema>;

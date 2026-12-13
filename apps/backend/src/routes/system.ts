@@ -5,7 +5,7 @@ import {
   type Clock,
   type DataProvenance,
 } from '@liqora/contracts';
-import type { MockMarketDataAdapter } from '@liqora/market-data';
+import type { HybridMarketDataRouter } from '@liqora/market-data';
 import type { StorageRuntime } from '@liqora/storage';
 import type { BackendConfig } from '../config.js';
 import type { CandleRingBuffer } from '../services/ring-buffer.js';
@@ -15,7 +15,7 @@ export interface SystemRouteDeps {
   config: BackendConfig;
   clock: Clock;
   storage: StorageRuntime;
-  marketAdapter: MockMarketDataAdapter;
+  marketAdapter: HybridMarketDataRouter;
   ringBuffer: CandleRingBuffer;
   getWatchlistSymbols: () => readonly string[];
   startedAtUtcMs: number;

@@ -9,8 +9,14 @@ import {
   validatorCompiler,
 } from 'fastify-type-provider-zod';
 import type { DestinationStream } from 'pino';
-import type { Clock, MockScenario, Timeframe } from '@liqora/contracts';
-import { MockMarketDataAdapter, STARTER_WATCHLIST_SYMBOLS } from '@liqora/market-data';
+import type { Clock, DataProvenance, MockScenario, Timeframe } from '@liqora/contracts';
+import {
+  BinancePublicAdapter,
+  HybridMarketDataRouter,
+  MockMarketDataAdapter,
+  STARTER_WATCHLIST_SYMBOLS,
+  type BinancePublicAdapterOptions,
+} from '@liqora/market-data';
 import { bootStorage, resolveDataDir, type StorageRuntime } from '@liqora/storage';
 import { loadBackendConfig, type BackendConfig } from './config.js';
 import { createBackendLogger } from './logger.js';
@@ -36,6 +42,7 @@ export interface CreateBackendAppOptions {
   loggerDestination?: DestinationStream;
   enableMockTicker?: boolean;
   mockTickIntervalMs?: number;
+  binanceAdapterOptions?: BinancePublicAdapterOptions;
 }
 
 export interface BackendAppHandle {
@@ -43,7 +50,7 @@ export interface BackendAppHandle {
   readonly config: BackendConfig;
   readonly clock: Clock;
   readonly storage: StorageRuntime;
-  readonly marketAdapter: MockMarketDataAdapter;
+  readonly marketAdapter: HybridMarketDataRouter;
   readonly ringBuffer: CandleRingBuffer;
   readonly eventBus: LiqoraEventBus;
   readonly wsHub: WsHub;
@@ -82,9 +89,41 @@ export async function createBackendApp(
     seedPhase1: true,
   });
 
-  const marketAdapter = new MockMarketDataAdapter({
+  const mockAdapter = new MockMarketDataAdapter({
     scenario: options.scenario ?? config.mockScenario,
     clock,
+  });
+
+  const userOnClosedCandle = options.binanceAdapterOptions?.onClosedCandle;
+  const userOnFeedHealthChange = options.binanceAdapterOptions?.onFeedHealthChange;
+
+  const binanceAdapter = new BinancePublicAdapter({
+    restBaseUrl: config.binanceRestBaseUrl,
+    wsBaseUrl: config.binanceWsBaseUrl,
+    clock,
+    autoConnect: false,
+    ...options.binanceAdapterOptions,
+    onClosedCandle: (symbol, tf, candle) => {
+      storage.repos.candles.upsertClosedCandles('binance-public', symbol, tf, [candle]);
+      userOnClosedCandle?.(symbol, tf, candle);
+    },
+    onFeedHealthChange: (symbol, provenance) => {
+      userOnFeedHealthChange?.(symbol, provenance);
+      const feeds: Record<string, DataProvenance> = {};
+      for (const sym of watchlistSymbols) {
+        feeds[sym] = marketAdapter.getProvenance(sym);
+      }
+      wsHub.broadcastDelta('system_health', {
+        status: Object.values(feeds).some((f) => f.feedState === 'STALE') ? 'DEGRADED' : 'OK',
+        feeds,
+      });
+    },
+  });
+
+  const marketAdapter = new HybridMarketDataRouter({
+    mockAdapter,
+    binanceAdapter,
+    binanceEnabled: config.binancePublicEnabled,
   });
 
   const ringBuffer = new CandleRingBuffer({ maxCandles: 1000, maxKeys: 12 });
@@ -183,18 +222,30 @@ export async function createBackendApp(
 
   wsHub.registerRoutes(app);
 
-  // Subscribe MockMarketDataAdapter ticks -> RingBuffer + /ws deltas
-  const mockUnsubscribes: Array<() => void> = [];
+  // Subscribe active market adapters -> RingBuffer + /ws deltas
+  const streamUnsubscribes: Array<() => void> = [];
   for (const symbol of STARTER_WATCHLIST_SYMBOLS) {
     for (const tf of STREAM_TIMEFRAMES) {
+      const providerId = marketAdapter.resolveProviderId(symbol);
       const unsub = await marketAdapter.subscribeCandles(symbol, tf, (candle, provenance) => {
-        ringBuffer.upsertCandle(marketAdapter.id, symbol, tf, candle);
+        ringBuffer.upsertCandle(providerId, symbol, tf, candle);
         wsHub.broadcastDelta(`market:${symbol}:${tf}`, {
           provenance,
           candle,
         });
       });
-      mockUnsubscribes.push(unsub);
+      streamUnsubscribes.push(unsub);
+    }
+  }
+
+  if (config.binancePublicEnabled) {
+    try {
+      await binanceAdapter.connect();
+    } catch (err) {
+      logger.warn(
+        { error: err instanceof Error ? err.message : String(err) },
+        'BinancePublicAdapter initial connect failed; crypto feeds remain STALE',
+      );
     }
   }
 
@@ -242,8 +293,8 @@ export async function createBackendApp(
   registerLiveStubRoutes(app, config);
 
   const emitMockTick = async (): Promise<void> => {
-    marketAdapter.emitMockTick();
-    const feeds: Record<string, ReturnType<MockMarketDataAdapter['getProvenance']>> = {};
+    mockAdapter.emitMockTick();
+    const feeds: Record<string, DataProvenance> = {};
     for (const symbol of watchlistSymbols) {
       feeds[symbol] = marketAdapter.getProvenance(symbol);
     }
@@ -272,7 +323,7 @@ export async function createBackendApp(
       clearInterval(mockTickerTimer);
       mockTickerTimer = null;
     }
-    for (const unsub of mockUnsubscribes) {
+    for (const unsub of streamUnsubscribes) {
       unsub();
     }
     wsHub.closeAll();
