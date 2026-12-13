@@ -11,6 +11,13 @@ import {
 import type { DestinationStream } from 'pino';
 import type { Clock, DataProvenance, MockScenario, Timeframe } from '@liqora/contracts';
 import {
+  AiExplanationService,
+  GeminiProvider,
+  OllamaProvider,
+  type AiFetchFn,
+  type CircuitBreakerOptions,
+} from '@liqora/ai-layer';
+import {
   BinancePublicAdapter,
   HybridMarketDataRouter,
   MockMarketDataAdapter,
@@ -18,7 +25,7 @@ import {
   type BinancePublicAdapterOptions,
 } from '@liqora/market-data';
 import { bootStorage, resolveDataDir, type StorageRuntime } from '@liqora/storage';
-import { loadBackendConfig, type BackendConfig } from './config.js';
+import { loadBackendConfig, resolveBackendGeminiApiKey, type BackendConfig } from './config.js';
 import { createBackendLogger } from './logger.js';
 import { buildErrorEnvelope, registerSecurityHooks } from './plugins/security.js';
 import { registerAnalysisRoutes } from './routes/analysis.js';
@@ -30,8 +37,21 @@ import { registerSettingsRoutes } from './routes/settings.js';
 import { registerSystemRoutes } from './routes/system.js';
 import { AnalysisService } from './services/analysis-service.js';
 import { LiqoraEventBus } from './services/event-bus.js';
+import { SlidingWindowRateLimiter } from './services/rate-limiter.js';
 import { CandleRingBuffer } from './services/ring-buffer.js';
 import { WsHub } from './ws/hub.js';
+
+export interface CreateBackendAiOptions {
+  readonly geminiApiKey?: string;
+  readonly geminiModel?: string;
+  readonly geminiBaseUrl?: string;
+  readonly ollamaBaseUrl?: string;
+  readonly ollamaModel?: string;
+  readonly requestTimeoutMs?: number;
+  readonly dailyCallCap?: number;
+  readonly fetchFn?: AiFetchFn;
+  readonly circuitBreaker?: Omit<CircuitBreakerOptions, 'clock'>;
+}
 
 export interface CreateBackendAppOptions {
   config?: BackendConfig;
@@ -45,6 +65,7 @@ export interface CreateBackendAppOptions {
   enableMockTicker?: boolean;
   mockTickIntervalMs?: number;
   binanceAdapterOptions?: BinancePublicAdapterOptions;
+  aiOptions?: CreateBackendAiOptions;
 }
 
 export interface BackendAppHandle {
@@ -57,6 +78,7 @@ export interface BackendAppHandle {
   readonly eventBus: LiqoraEventBus;
   readonly wsHub: WsHub;
   readonly analysisService: AnalysisService;
+  readonly aiService: AiExplanationService;
   emitMockTick(): Promise<void>;
   close(): Promise<void>;
 }
@@ -144,6 +166,71 @@ export async function createBackendApp(
     ringBuffer,
     eventBus,
     wsHub,
+  });
+
+  const resolvedGeminiApiKey =
+    options.aiOptions?.geminiApiKey !== undefined
+      ? options.aiOptions.geminiApiKey
+      : config.providersConfigured.gemini
+        ? resolveBackendGeminiApiKey()
+        : undefined;
+
+  const geminiProvider = new GeminiProvider({
+    ...(resolvedGeminiApiKey ? { apiKey: resolvedGeminiApiKey } : {}),
+    model: options.aiOptions?.geminiModel ?? config.ai.geminiModel,
+    ...(options.aiOptions?.geminiBaseUrl ? { baseUrl: options.aiOptions.geminiBaseUrl } : {}),
+    clock,
+    ...(options.aiOptions?.fetchFn ? { fetchFn: options.aiOptions.fetchFn } : {}),
+  });
+
+  const ollamaProvider = new OllamaProvider({
+    baseUrl: options.aiOptions?.ollamaBaseUrl ?? config.ai.ollamaBaseUrl,
+    model: options.aiOptions?.ollamaModel ?? config.ai.ollamaModel,
+    clock,
+    ...(options.aiOptions?.fetchFn ? { fetchFn: options.aiOptions.fetchFn } : {}),
+  });
+
+  const aiService = new AiExplanationService({
+    clock,
+    geminiProvider,
+    ollamaProvider,
+    requestTimeoutMs: options.aiOptions?.requestTimeoutMs ?? config.ai.requestTimeoutMs,
+    dailyCallCap: options.aiOptions?.dailyCallCap ?? config.ai.dailyCallCap,
+    ...(options.aiOptions?.circuitBreaker
+      ? { circuitBreaker: options.aiOptions.circuitBreaker }
+      : {}),
+    onTelemetry: (event) => {
+      if (event.type === 'ai.failure' || event.type === 'ai.circuit_opened') {
+        logger.warn(
+          {
+            eventType: event.type,
+            provider: event.provider,
+            signalId: event.signalId,
+            promptVersion: event.promptVersion,
+            latencyMs: event.latencyMs,
+            reason: event.reason,
+          },
+          'AI provider telemetry warning',
+        );
+      } else {
+        logger.info(
+          {
+            eventType: event.type,
+            provider: event.provider,
+            signalId: event.signalId,
+            promptVersion: event.promptVersion,
+            latencyMs: event.latencyMs,
+          },
+          'AI provider telemetry',
+        );
+      }
+    },
+  });
+
+  const aiExplainRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 10,
+    windowMs: 60_000,
   });
 
   let watchlistSymbols: readonly string[] = [...STARTER_WATCHLIST_SYMBOLS];
@@ -279,6 +366,7 @@ export async function createBackendApp(
     storage,
     marketAdapter,
     ringBuffer,
+    aiService,
     getWatchlistSymbols: () => watchlistSymbols,
     startedAtUtcMs,
   });
@@ -301,6 +389,10 @@ export async function createBackendApp(
     storage,
     marketAdapter,
     analysisService,
+    aiService,
+    aiExplainRateLimiter,
+    eventBus,
+    wsHub,
     getWatchlistSymbols: () => watchlistSymbols,
   });
 
@@ -316,6 +408,7 @@ export async function createBackendApp(
     config,
     clock,
     storage,
+    aiService,
   });
 
   registerAuditRoutes(app, {
@@ -375,6 +468,7 @@ export async function createBackendApp(
     eventBus,
     wsHub,
     analysisService,
+    aiService,
     emitMockTick,
     close,
   };

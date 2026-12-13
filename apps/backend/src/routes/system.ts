@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { AiExplanationService } from '@liqora/ai-layer';
 import {
   SystemHealthSchema,
   SystemStatusSchema,
@@ -17,6 +18,7 @@ export interface SystemRouteDeps {
   storage: StorageRuntime;
   marketAdapter: HybridMarketDataRouter;
   ringBuffer: CandleRingBuffer;
+  aiService: AiExplanationService;
   getWatchlistSymbols: () => readonly string[];
   startedAtUtcMs: number;
 }
@@ -52,7 +54,7 @@ export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDeps
       watchdog: {
         status: watchdogStatus,
         storageIntegrity: storageOk ? 'OK' : 'CRITICAL',
-        aiStatus: 'DETERMINISTIC_ONLY',
+        aiStatus: deps.aiService.getStatus().status,
       },
       feeds,
       lanModeEnabled: deps.config.lanModeEnabled,
@@ -102,6 +104,7 @@ export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDeps
         queuedBackgroundCount: rateState?.queuedBackgroundCount ?? 0,
         lastBackfillUtcMs: binance?.getLastBackfillUtcMs() ?? null,
       },
+      ai: deps.aiService.getStatus(),
     });
 
     return sendSuccess(request, reply, deps.clock, payload);

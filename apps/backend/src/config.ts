@@ -28,6 +28,8 @@ const EnvInputSchema = z.object({
   GEMINI_MODEL: z.string().trim().default('gemini-2.5-flash'),
   OLLAMA_BASE_URL: z.string().trim().default('http://127.0.0.1:11434'),
   OLLAMA_MODEL: z.string().trim().default('qwen2.5:7b'),
+  AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  AI_DAILY_CALL_CAP: z.coerce.number().int().nonnegative().default(200),
   MT5_SIDECAR_ENABLED: BooleanEnvSchema,
   TELEGRAM_BOT_TOKEN: z.string().trim().optional(),
   TELEGRAM_CHAT_ID: z.string().trim().optional(),
@@ -49,6 +51,13 @@ export interface BackendConfig {
   readonly binancePublicEnabled: boolean;
   readonly binanceRestBaseUrl: string;
   readonly binanceWsBaseUrl: string;
+  readonly ai: {
+    readonly geminiModel: string;
+    readonly ollamaBaseUrl: string;
+    readonly ollamaModel: string;
+    readonly requestTimeoutMs: number;
+    readonly dailyCallCap: number;
+  };
   readonly providersConfigured: {
     readonly binancePublic: boolean;
     readonly gemini: boolean;
@@ -203,6 +212,14 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
     binancePublicEnabled,
     binanceRestBaseUrl,
     binanceWsBaseUrl,
+    ai: {
+      geminiModel:
+        options.overrides?.ai?.geminiModel ?? (parsed.GEMINI_MODEL || 'gemini-2.5-flash'),
+      ollamaBaseUrl: options.overrides?.ai?.ollamaBaseUrl ?? parsed.OLLAMA_BASE_URL,
+      ollamaModel: options.overrides?.ai?.ollamaModel ?? (parsed.OLLAMA_MODEL || 'qwen2.5:7b'),
+      requestTimeoutMs: options.overrides?.ai?.requestTimeoutMs ?? parsed.AI_REQUEST_TIMEOUT_MS,
+      dailyCallCap: options.overrides?.ai?.dailyCallCap ?? parsed.AI_DAILY_CALL_CAP,
+    },
     providersConfigured: {
       binancePublic: binancePublicEnabled,
       gemini: Boolean(parsed.GEMINI_API_KEY && parsed.GEMINI_API_KEY.length > 0),
@@ -216,4 +233,19 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
       ),
     },
   };
+}
+
+/**
+ * Resolves backend-only `GEMINI_API_KEY` from process env or `.env.local` without storing it on `BackendConfig`.
+ */
+export function resolveBackendGeminiApiKey(
+  envFilePath: string = path.resolve(process.cwd(), '.env.local'),
+): string | undefined {
+  const fromProcess = process.env['GEMINI_API_KEY']?.trim();
+  if (fromProcess && fromProcess.length > 0) {
+    return fromProcess;
+  }
+  const fileEnv = parseDotEnvFile(envFilePath);
+  const fromFile = fileEnv['GEMINI_API_KEY']?.trim();
+  return fromFile && fromFile.length > 0 ? fromFile : undefined;
 }

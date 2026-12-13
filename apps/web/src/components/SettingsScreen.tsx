@@ -1,4 +1,4 @@
-import { ExternalLink, Eye, Layers, Moon, Palette, Shield, Sun } from 'lucide-react';
+import { Bot, ExternalLink, Eye, Layers, Moon, Palette, Shield, Sun } from 'lucide-react';
 import { FEATURE_FLAGS } from '@liqora/contracts';
 import { TIMEZONE_OPTIONS } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
@@ -9,12 +9,6 @@ const PLANNED_SETTINGS_SECTIONS = [
     badge: FEATURE_FLAGS.BACKTEST_REPLAY_PAPER.plannedLabel,
     description:
       'Configure per-trade risk (1%), concurrent exposure (2.5%), and daily/weekly tilt limits.',
-  },
-  {
-    title: 'AI Explanation Providers',
-    badge: FEATURE_FLAGS.AI_EXPLANATIONS.plannedLabel,
-    description:
-      'Select Gemini primary or Ollama local fallback models without altering deterministic grades.',
   },
   {
     title: 'Alert Channels & Outbound Telegram',
@@ -30,7 +24,12 @@ const PLANNED_SETTINGS_SECTIONS = [
 ] as const;
 
 export function SettingsScreen() {
-  const { uiSettings, updateUi, systemStatus } = useAppState();
+  const { uiSettings, updateUi, systemStatus, systemHealth, settingsBundle } = useAppState();
+  const aiStatus = systemHealth?.ai;
+  const geminiConfigured =
+    aiStatus?.gemini.configured ?? settingsBundle?.providers.gemini.configured ?? false;
+  const ollamaConfigured =
+    aiStatus?.ollama.configured ?? settingsBundle?.providers.ollama.configured ?? false;
 
   return (
     <section
@@ -176,6 +175,66 @@ export function SettingsScreen() {
               </select>
             </div>
           </div>
+        </div>
+
+        {/* AI Explanation Providers (Phase 4 Active) */}
+        <div
+          className="rounded-[14px] border border-border-subtle bg-bg-surface p-5"
+          data-testid="settings-ai-providers-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Bot className="h-4 w-4 text-accent-strong" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-text-primary">
+                AI Explanation Providers
+              </h2>
+            </div>
+            <span className="rounded-full border border-border-strong bg-bg-elevated px-2.5 py-0.5 text-xs font-semibold text-accent-strong">
+              {FEATURE_FLAGS.AI_EXPLANATIONS.plannedLabel}
+            </span>
+          </div>
+
+          <p className="mt-1.5 text-xs text-text-secondary">
+            Backend-only advisory narrative chain (Gemini primary → Ollama local fallback →
+            DETERMINISTIC ONLY). API keys are never exposed to the browser.
+          </p>
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-[10px] border border-border-subtle bg-bg-elevated p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-text-primary">Gemini Primary</span>
+                <span
+                  className={geminiConfigured ? 'font-bold text-ok-text' : 'text-text-secondary'}
+                >
+                  {geminiConfigured ? 'Configured' : 'Unconfigured'}
+                </span>
+              </div>
+              <div className="mt-1 text-text-secondary">
+                Breaker: {aiStatus?.gemini.circuitState ?? 'CLOSED'}
+              </div>
+            </div>
+
+            <div className="rounded-[10px] border border-border-subtle bg-bg-elevated p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-text-primary">Ollama Local Fallback</span>
+                <span
+                  className={ollamaConfigured ? 'font-bold text-ok-text' : 'text-text-secondary'}
+                >
+                  {ollamaConfigured ? 'Configured' : 'Unconfigured'}
+                </span>
+              </div>
+              <div className="mt-1 text-text-secondary">
+                Breaker: {aiStatus?.ollama.circuitState ?? 'CLOSED'}
+              </div>
+            </div>
+          </div>
+
+          {aiStatus && (
+            <div className="tabular-nums mt-2.5 text-[11px] text-text-secondary">
+              Chain status: <strong className="text-text-primary">{aiStatus.status}</strong> · Daily
+              quota: {aiStatus.dailyCallsUsed} / {aiStatus.dailyCallCap}
+            </div>
+          )}
         </div>
 
         {/* About & Open-Source Licenses */}

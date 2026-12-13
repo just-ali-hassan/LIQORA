@@ -30,8 +30,8 @@ export const FEATURE_FLAGS = {
   },
   AI_EXPLANATIONS: {
     phase: 4,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 4',
+    enabled: true,
+    plannedLabel: 'Phase 4',
     description: 'Gemini/Ollama setup rationale & caveat cards',
   },
   CUSTOM_STRATEGY_BUILDER: {

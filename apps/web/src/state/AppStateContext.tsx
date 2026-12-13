@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  AiServiceStatusSchema,
+  AiStatusSchema,
   CandleSchema,
   DEFAULT_SETTINGS,
   DataProvenanceSchema,
@@ -18,6 +20,7 @@ import {
   WsOverlaysDeltaSchema,
   WsSignalsDeltaSchema,
   z,
+  type AiExplanationResult,
   type AnalysisSnapshotPayload,
   type Candle,
   type DataProvenance,
@@ -43,6 +46,7 @@ import {
   ApiClientError,
   disarmEmergencyStop,
   engageEmergencyStop,
+  explainSignal,
   fetchAnalysisLatest,
   fetchMarketCandles,
   fetchMarketProviders,
@@ -96,6 +100,13 @@ export interface AppStateContextValue {
   readonly signalsError: string | null;
   readonly selectedSignalId: string | null;
   readonly setSelectedSignalId: (id: string | null) => void;
+  readonly aiExplanationsBySignalId: Readonly<Record<string, AiExplanationResult>>;
+  readonly aiExplanationLoadingIds: Readonly<Record<string, boolean>>;
+  readonly aiExplanationErrors: Readonly<Record<string, string>>;
+  readonly requestSignalExplanation: (
+    signalId: string,
+    opts?: { readonly forceRefresh?: boolean; readonly silent?: boolean },
+  ) => Promise<AiExplanationResult | null>;
   readonly refreshSignals: (opts?: {
     symbol?: string;
     tf?: Timeframe;
@@ -143,6 +154,8 @@ const OVERLAY_STORAGE_KEY = 'liqora.ui.overlays.v1';
 const SystemHealthDeltaSchema = z.object({
   status: WatchdogStatusSchema.optional(),
   feeds: z.record(z.string(), DataProvenanceSchema).optional(),
+  aiStatus: AiStatusSchema.optional(),
+  ai: AiServiceStatusSchema.optional(),
 });
 
 const MarketCandleDeltaSchema = z.object({
@@ -335,6 +348,15 @@ export function AppStateProvider({
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(
     initialSignals[0]?.id ?? null,
   );
+  const [aiExplanationsBySignalId, setAiExplanationsBySignalId] = useState<
+    Readonly<Record<string, AiExplanationResult>>
+  >({});
+  const [aiExplanationLoadingIds, setAiExplanationLoadingIds] = useState<
+    Readonly<Record<string, boolean>>
+  >({});
+  const [aiExplanationErrors, setAiExplanationErrors] = useState<Readonly<Record<string, string>>>(
+    {},
+  );
   const [isResyncing, setIsResyncing] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [backendError, setBackendError] = useState<string | null>(null);
@@ -357,6 +379,14 @@ export function AppStateProvider({
   const activeScreenRef = useRef<ScreenId>(activeScreen);
   const chartFetchSeqRef = useRef(0);
   const loadedChartKeyRef = useRef<string>('');
+  const inFlightExplainRef = useRef<Map<string, Promise<AiExplanationResult | null>>>(new Map());
+  const autoExplainedSignalIdsRef = useRef<Set<string>>(new Set());
+  const aiExplanationsRef =
+    useRef<Readonly<Record<string, AiExplanationResult>>>(aiExplanationsBySignalId);
+
+  useEffect(() => {
+    aiExplanationsRef.current = aiExplanationsBySignalId;
+  }, [aiExplanationsBySignalId]);
 
   useEffect(() => {
     activeViewRef.current = { symbol: activeSymbol, tf: activeTimeframe };
@@ -634,6 +664,102 @@ export function AppStateProvider({
     [disableNetworkBootstrap],
   );
 
+  const requestSignalExplanation = useCallback(
+    async (
+      signalId: string,
+      opts?: { readonly forceRefresh?: boolean; readonly silent?: boolean },
+    ): Promise<AiExplanationResult | null> => {
+      if (disableNetworkBootstrap) {
+        return null;
+      }
+
+      const forceRefresh = opts?.forceRefresh ?? false;
+      const silent = opts?.silent ?? false;
+
+      if (!forceRefresh) {
+        const existing = aiExplanationsRef.current[signalId];
+        if (existing) {
+          return existing;
+        }
+        if (silent && autoExplainedSignalIdsRef.current.has(signalId)) {
+          return null;
+        }
+      }
+
+      const inflight = inFlightExplainRef.current.get(signalId);
+      if (inflight && !forceRefresh) {
+        return inflight;
+      }
+
+      autoExplainedSignalIdsRef.current.add(signalId);
+      setAiExplanationLoadingIds((prev) => ({ ...prev, [signalId]: true }));
+      setAiExplanationErrors((prev) => {
+        if (!(signalId in prev)) {
+          return prev;
+        }
+        const copy = { ...prev };
+        delete copy[signalId];
+        return copy;
+      });
+
+      const task = explainSignal(signalId, { forceRefresh })
+        .then((res) => {
+          setAiExplanationsBySignalId((prev) => ({ ...prev, [signalId]: res }));
+          const aiProvider =
+            res.provider === 'gemini' || res.provider === 'ollama' ? res.provider : null;
+          setSignals((prev) =>
+            prev.map((sig) =>
+              sig.id === signalId
+                ? {
+                    ...sig,
+                    explanationMode: res.explanationMode,
+                    aiRationale: aiProvider ? res.explanation : null,
+                    aiProvider,
+                    aiGeneratedUtcMs: aiProvider ? res.generatedUtcMs : null,
+                  }
+                : sig,
+            ),
+          );
+          setAnalysisSnapshot((prev) =>
+            prev?.activeSignal?.id === signalId
+              ? {
+                  ...prev,
+                  activeSignal: {
+                    ...prev.activeSignal,
+                    explanationMode: res.explanationMode,
+                    aiRationale: aiProvider ? res.explanation : null,
+                    aiProvider,
+                    aiGeneratedUtcMs: aiProvider ? res.generatedUtcMs : null,
+                  },
+                }
+              : prev,
+          );
+          return res;
+        })
+        .catch((error) => {
+          const message =
+            error instanceof Error ? error.message : 'Unable to generate AI explanation.';
+          setAiExplanationErrors((prev) => ({ ...prev, [signalId]: message }));
+          return null;
+        })
+        .finally(() => {
+          inFlightExplainRef.current.delete(signalId);
+          setAiExplanationLoadingIds((prev) => {
+            if (!prev[signalId]) {
+              return prev;
+            }
+            const copy = { ...prev };
+            delete copy[signalId];
+            return copy;
+          });
+        });
+
+      inFlightExplainRef.current.set(signalId, task);
+      return task;
+    },
+    [disableNetworkBootstrap],
+  );
+
   const analyzeSymbolTimeframe = useCallback(
     async (symbol = activeSymbol, tf = activeTimeframe) => {
       if (disableNetworkBootstrap) {
@@ -779,6 +905,7 @@ export function AppStateProvider({
         const parsed = SystemHealthDeltaSchema.safeParse(frame.data);
         if (parsed.success) {
           const feeds = parsed.data.feeds;
+          const aiStatus = parsed.data.aiStatus ?? parsed.data.ai?.status;
           setSystemStatus((prev) => {
             if (!prev) {
               return prev;
@@ -788,10 +915,14 @@ export function AppStateProvider({
               watchdog: {
                 ...prev.watchdog,
                 ...(parsed.data.status ? { status: parsed.data.status } : {}),
+                ...(aiStatus ? { aiStatus } : {}),
               },
               ...(feeds ? { feeds } : {}),
             };
           });
+          if (parsed.data.ai) {
+            setSystemHealth((prev) => (prev ? { ...prev, ai: parsed.data.ai! } : prev));
+          }
           if (feeds) {
             setWatchlist((prev) =>
               prev.map((item) => {
@@ -1173,6 +1304,10 @@ export function AppStateProvider({
       signalsError,
       selectedSignalId,
       setSelectedSignalId,
+      aiExplanationsBySignalId,
+      aiExplanationLoadingIds,
+      aiExplanationErrors,
+      requestSignalExplanation,
       refreshSignals,
       analyzeSymbolTimeframe,
       openSignalOnChart,
@@ -1212,6 +1347,9 @@ export function AppStateProvider({
       activeScreen,
       activeSymbol,
       activeTimeframe,
+      aiExplanationErrors,
+      aiExplanationLoadingIds,
+      aiExplanationsBySignalId,
       analysisError,
       analysisLoading,
       analysisSnapshot,
@@ -1237,6 +1375,7 @@ export function AppStateProvider({
       refreshChartData,
       refreshDiagnostics,
       refreshSignals,
+      requestSignalExplanation,
       safetyState,
       selectedSignalId,
       setActiveSymbol,

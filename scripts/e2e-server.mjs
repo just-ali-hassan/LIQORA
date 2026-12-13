@@ -18,6 +18,8 @@ const backendEnv = {
   MOCK_SCENARIO: process.env.MOCK_SCENARIO ?? 'normal',
   ALLOWED_HOSTS: '127.0.0.1:18787,localhost:18787',
   PUBLIC_ORIGIN: 'http://127.0.0.1:18787',
+  GEMINI_API_KEY: '',
+  OLLAMA_BASE_URL: '',
   LIVE_TRADING_ENABLED: 'false',
 };
 

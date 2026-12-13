@@ -674,12 +674,12 @@ describe('LIQORA Slice 3C Chart Workspace, Deterministic Overlays & Honest Analy
     await user.click(screen.getByTestId('overlay-active-only-btn'));
     expect(screen.getByTestId('overlay-active-only-btn')).toHaveAttribute('aria-pressed', 'true');
 
-    // Deterministic grade readout & honest AI block (`DETERMINISTIC_ONLY` / `Planned — Phase 4`)
+    // Deterministic grade readout & honest AI block (`DETERMINISTIC ONLY` / `Phase 4`)
     const aiPanel = screen.getByTestId('ai-analysis-panel');
     expect(screen.getByTestId('analysis-panel-grade-badge')).toHaveTextContent('Grade: A');
     expect(screen.getByTestId('analysis-panel-rule-count')).toHaveTextContent('5 of 6 confirmed');
-    expect(aiPanel).toHaveTextContent('DETERMINISTIC_ONLY');
-    expect(aiPanel).toHaveTextContent('Planned — Phase 4');
+    expect(screen.getByTestId('ai-provider-badge')).toHaveTextContent('DETERMINISTIC ONLY');
+    expect(aiPanel).toHaveTextContent('Phase 4');
     expect(aiPanel).toHaveTextContent('R:R = (TP1 − Entry) ÷ (Entry − SL) = 2.50');
     expect(screen.getByTestId('ai-caveat-footer')).toHaveTextContent(
       'Analysis only — not financial advice. No outcome is guaranteed. Verify independently before acting.',

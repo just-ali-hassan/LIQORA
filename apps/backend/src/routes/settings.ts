@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { AiExplanationService } from '@liqora/ai-layer';
 import {
   SETTINGS_SCHEMAS,
   SettingKeySchema,
@@ -16,6 +17,7 @@ export interface SettingsRouteDeps {
   config: BackendConfig;
   clock: Clock;
   storage: StorageRuntime;
+  aiService: AiExplanationService;
 }
 
 const SettingKeyParamsSchema = z.object({
@@ -25,6 +27,7 @@ const SettingKeyParamsSchema = z.object({
 export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRouteDeps): void {
   app.get('/api/v1/settings', async (request, reply) => {
     const all = deps.storage.repos.settings.getAll();
+    const aiStatus = deps.aiService.getStatus();
     const payload = SettingsBundleResponseSchema.parse({
       settings: {
         ui: all.ui.value,
@@ -35,12 +38,12 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       },
       providers: {
         gemini: {
-          configured: deps.config.providersConfigured.gemini,
-          permissionScope: 'none-phase1',
+          configured: aiStatus.gemini.configured,
+          permissionScope: aiStatus.gemini.configured ? 'narrative-explanation-only' : 'none',
           lastVerifiedUtcMs: null,
         },
         ollama: {
-          configured: deps.config.providersConfigured.ollama,
+          configured: aiStatus.ollama.configured,
           permissionScope: 'local-read-only',
           lastVerifiedUtcMs: null,
         },

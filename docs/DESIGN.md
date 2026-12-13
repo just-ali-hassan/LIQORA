@@ -237,7 +237,7 @@ Rendered outside all scroll containers at `z-index: 100` on every route and view
 | **Live Chart** | **Phase 1 (Active)** | Full interactive chart, watchlist, TZ/TF controls, placeholder overlays & AI panel |
 | **Settings** | **Phase 1 (Partial)** | Appearance (dark/light, color-blind toggle), default TZ, overlay defaults, About/Licenses (TradingView attribution); future sections badged `Planned — Phase X` |
 | **Overview** | **Phase 2 (Active)** | Live operational dashboard: System & Safety Posture summary, 6-symbol Watchlist Market Snapshot cards (`BINANCE PUBLIC` vs `MOCK DATA`), and Feed Health & Persistence Diagnostics (`candles` cache, last backfill, throttler headroom) |
-| **Signal Details** | **Phase 3 (Active)** | Active & recent graded setups (`A+`/`A`/`B`/`Skip`), MTF alignment strip (`1D`/`4h`/`1h`/`15m`), 6-rule auditable checklist, Trade Plan, and `DETERMINISTIC_ONLY` notice (`Planned — Phase 4` AI narrative) |
+| **Signal Details** | **Phase 3/4 (Active)** | Active & recent graded setups (`A+`/`A`/`B`/`Skip`), MTF alignment strip (`1D`/`4h`/`1h`/`15m`), 6-rule auditable checklist, Trade Plan, and Phase 4 AI narrative (`GEMINI`, `OLLAMA LOCAL`, `CACHED`, or `DETERMINISTIC ONLY`) |
 | **Strategy Builder** | `Planned — Phase 5` | Roadmap placeholder card |
 | **Backtesting** | `Planned — Phase 6` | Roadmap placeholder card |
 | **Paper Trading** | `Planned — Phase 6` | Roadmap placeholder card |
@@ -292,8 +292,8 @@ Sections render strictly in this top-to-bottom order:
 4. **Invalidation:** Exact invalidation price (mono) + plain condition (*"Setup invalid if a 15m candle body closes below 1.0821"*).
 5. **Trade Plan:** `Entry`, `SL`, `TP1`, `TP2` in mono with distance (`ticks/pips` and `%`), explicit visible formula `R:R = (TP − Entry) ÷ (Entry − SL) = 2.4`, and minimum R:R (`>= 1:2`) pass/fail chip. Position sizing appears only from Phase 8 labeled `"Risk Engine estimate"`.
 6. **AI Rationale:**
-   - Labeled `"AI-generated explanation"` with active provider/model name.
-   - Plain-language rationale text.
+   - Labeled `"AI-generated explanation"` with explicit provider/state badges (`GEMINI`, `OLLAMA LOCAL`, `CACHED`, or `DETERMINISTIC ONLY`), active model name, and an explicit `"Explain Setup"` / `"Refresh AI"` action trigger.
+   - Plain-language rationale, invalidation summary, trade plan R:R summary, and evidence checklist.
    - **Qualified Model Confidence:** Categorical `Low` | `Moderate` | `High` *model estimate* paired explicitly with evidence basis (*"Model estimate: Moderate — based on 5/6 confirmed rules and HTF alignment"*).
 7. **Mandatory Caveat Footer (Always Visible, Non-Collapsible):**
    > *"Analysis only — not financial advice. No outcome is guaranteed. Verify independently before acting."*

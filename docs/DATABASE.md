@@ -229,6 +229,30 @@ Stores deterministic setup detections and grading separately from nullable AI ex
   - `idx_signals_input_hash ON signals(input_hash)`
   - `UNIQUE idx_signals_dedup ON signals(provider, symbol, tf, strategy_version_id, poi_id, direction)`
 
+#### `signal_ai_explanations`
+Persists versioned AI setup explanations keyed by `(signal_id, prompt_version)` alongside provider provenance, latency, token usage, and degradation reason.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `signal_id` | `TEXT` | `NOT NULL REFERENCES signals(id) ON DELETE CASCADE` | Target deterministic signal |
+| `prompt_version` | `TEXT` | `NOT NULL` | Versioned prompt template (`setup-explain-v1`) |
+| `input_hash` | `TEXT` | `NOT NULL` | `SHA-256` deterministic input hash for cache invalidation |
+| `explanation_mode` | `TEXT` | `NOT NULL CHECK(explanation_mode IN ('DETERMINISTIC_ONLY','AI_ENRICHED'))` | Honest explanation mode |
+| `provider` | `TEXT` | `NOT NULL CHECK(provider IN ('gemini','ollama','deterministic-only'))` | Generating provider or fallback |
+| `model` | `TEXT` | `NOT NULL` | Model identifier (`gemini-2.5-flash`, `qwen2.5:7b`, `deterministic-engine`) |
+| `latency_ms` | `INTEGER` | `NOT NULL CHECK(latency_ms >= 0)` | Generation latency ms |
+| `degraded_reason` | `TEXT` | `NULL` | Sanitized degradation reason if fallback occurred |
+| `explanation_json` | `TEXT` | `NOT NULL` | Zod-validated `AiStructuredExplanation` JSON |
+| `token_usage_json` | `TEXT` | `NULL` | Optional `{ inputTokens, outputTokens }` JSON |
+| `generated_utc_ms` | `INTEGER` | `NOT NULL` | Generation timestamp |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Record creation |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last refresh timestamp |
+
+- **Indexes:**
+  - `UNIQUE idx_signal_ai_explanations_key ON signal_ai_explanations(signal_id, prompt_version)`
+  - `idx_signal_ai_explanations_hash ON signal_ai_explanations(input_hash)`
+
 #### `analysis_snapshots`
 Persists deterministic analysis step snapshots (overlays, MTF confluence, reference levels, and `input_hash`) alongside source provenance.
 
@@ -648,6 +672,7 @@ If an external actor alters or deletes a historical row, boot verification detec
 | :--- | :--- | :--- |
 | `MarketDataRepo` (`InstrumentsRepo`, `CandlesRepo`) | `instruments`, `candles` | Market-data sync & Backtester |
 | `AnalysisRepo` | `strategies`, `strategy_versions`, `signals`, `analysis_snapshots` | Strategy Builder, Analysis Orchestrator |
+| `AiExplanationRepo` | `signal_ai_explanations`, `signals` (AI fields), `audit_events` (append) | AI Explanation API & narrative caching |
 | `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read) | Backtesting Engine |
 | `PaperTradingRepo` | `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills`, `risk_state (scope='PAPER')` | `PaperExecutionAdapter`, Replay |
 | `LiveTradingRepo` | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills`, `risk_state (scope='LIVE')` | `LiveExecutionAdapter` & Approval Orchestrator **only** |
@@ -708,6 +733,7 @@ Combined with `dependency-cruiser` boundaries (`ARCHITECTURE.md §4`), Paper Tra
 | **Phase 1** | `instruments` (seed metadata), `settings`, `risk_state`, `audit_events` (+ triggers), `schema_migrations` |
 | **Phase 2** | `candles` populated by verified Binance Public adapter |
 | **Phase 3** | `strategies` (seed SMC/ICT baseline), `strategy_versions` (+ triggers), `signals`, `analysis_snapshots` |
+| **Phase 4** | `signal_ai_explanations` (keyed by `(signal_id, prompt_version)`) + `AiExplanationReady`/`AiDegraded` audit events |
 | **Phase 5** | Custom user `strategies` & `strategy_versions` rows via Strategy Builder |
 | **Phase 6** | `backtest_runs`, `backtest_trades`, `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills` |
 | **Phase 7** | `journal_entries`, `attachments` (plus disk `attachments/YYYY/MM/`) |

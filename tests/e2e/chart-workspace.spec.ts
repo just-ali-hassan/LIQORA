@@ -118,11 +118,11 @@ test.describe('LIQORA Slice 3C Chart Workspace, Deterministic Overlays & Honest 
         'true',
       );
 
-      // Honest AI Analysis side panel checks (`DETERMINISTIC_ONLY` / `Planned — Phase 4`)
+      // Honest AI Analysis side panel checks (`DETERMINISTIC ONLY` / `Phase 4`)
       const aiPanel = page.getByTestId('ai-analysis-panel');
       await expect(aiPanel).toBeVisible();
-      await expect(aiPanel).toContainText('DETERMINISTIC_ONLY');
-      await expect(aiPanel).toContainText('Planned — Phase 4');
+      await expect(aiPanel.getByTestId('ai-provider-badge')).toHaveText('DETERMINISTIC ONLY');
+      await expect(aiPanel).toContainText('Phase 4');
       await expect(aiPanel).toContainText('of 6 confirmed');
       await expect(aiPanel).toContainText('MOCK DATA — deterministic SMC analysis');
       await expect(page.getByTestId('ai-caveat-footer')).toContainText(
@@ -166,7 +166,7 @@ test.describe('LIQORA Slice 3C Chart Workspace, Deterministic Overlays & Honest 
       // Expand to half, check AI Analysis + caveat, switch to Watchlist tab and pick ETHUSDT
       await page.getByTestId('mobile-sheet-toggle-btn').click();
       await expect(sheet).toHaveAttribute('data-snap', 'half');
-      await expect(sheet.getByTestId('ai-analysis-panel')).toContainText('Planned — Phase 4');
+      await expect(sheet.getByTestId('ai-analysis-panel')).toContainText('Phase 4');
       await expect(sheet.getByTestId('ai-caveat-footer')).toBeVisible();
 
       await page.getByTestId('mobile-sheet-tab-watchlist').click();

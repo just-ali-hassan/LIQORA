@@ -1,11 +1,11 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Layers } from 'lucide-react';
 import { FEATURE_FLAGS } from '@liqora/contracts';
 import { formatProvenanceLabel } from '../lib/provenance.js';
 import { formatTimestampInTimezone } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 import {
-  AiExplanationNotice,
+  AiNarrativeSection,
   CaveatFooter,
   DirectionChip,
   GradeBadge,
@@ -31,6 +31,11 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
     nowUtcMs,
     setScreen,
     setSelectedSignalId,
+    systemStatus,
+    aiExplanationsBySignalId,
+    aiExplanationLoadingIds,
+    aiExplanationErrors,
+    requestSignalExplanation,
   } = useAppState();
 
   const displayedSignal = useMemo(() => {
@@ -40,6 +45,12 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
     // If latest evaluation yielded a SKIP setup persisted in signals, surface its checklist honestly
     return signals.find((sig) => sig.symbol === activeSymbol && sig.tf === activeTimeframe) ?? null;
   }, [activeSymbol, activeTimeframe, analysisSnapshot?.activeSignal, signals]);
+
+  useEffect(() => {
+    if (displayedSignal) {
+      void requestSignalExplanation(displayedSignal.id, { silent: true });
+    }
+  }, [displayedSignal, requestSignalExplanation]);
 
   const analyzedAtUtc =
     analysisSnapshot?.evaluationNowUtc ?? candles.at(-1)?.openTimeUtcMs ?? nowUtcMs;
@@ -181,8 +192,21 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
           invalidationRule={displayedSignal ? displayedSignal.evidence.invalidationRule : null}
         />
 
-        {/* 6. AI Rationale (`DETERMINISTIC_ONLY` / `Planned — Phase 4`) */}
-        <AiExplanationNotice />
+        {/* 6. AI Rationale (`GEMINI` / `OLLAMA LOCAL` / `DETERMINISTIC ONLY`) */}
+        <AiNarrativeSection
+          signal={displayedSignal}
+          result={displayedSignal ? (aiExplanationsBySignalId[displayedSignal.id] ?? null) : null}
+          loading={displayedSignal ? Boolean(aiExplanationLoadingIds[displayedSignal.id]) : false}
+          error={displayedSignal ? (aiExplanationErrors[displayedSignal.id] ?? null) : null}
+          aiStatus={systemStatus?.watchdog.aiStatus}
+          timezone={uiSettings.timezone}
+          compact={compact}
+          onExplain={(forceRefresh) => {
+            if (displayedSignal) {
+              void requestSignalExplanation(displayedSignal.id, { forceRefresh });
+            }
+          }}
+        />
       </div>
 
       {/* 7. Mandatory Caveat Footer (Always Visible, Non-Collapsible) */}

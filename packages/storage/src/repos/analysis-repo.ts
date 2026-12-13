@@ -137,6 +137,11 @@ function mapSignalRow(
         asOfUtcMs: evidence.confirmedAtUtc,
       };
 
+  const explanationMode =
+    row.ai_provider !== null && row.ai_rationale_json !== null
+      ? 'AI_ENRICHED'
+      : evidence.explanationMode;
+
   return SignalRecordSchema.parse({
     id: row.id,
     provider: row.provider,
@@ -155,7 +160,7 @@ function mapSignalRow(
     tp2Price: row.tp2_price,
     rrRatio: row.rr_ratio,
     inputHash: row.input_hash,
-    explanationMode: evidence.explanationMode,
+    explanationMode,
     aiRationale:
       row.ai_rationale_json !== null ? (JSON.parse(row.ai_rationale_json) as unknown) : null,
     aiProvider: row.ai_provider,

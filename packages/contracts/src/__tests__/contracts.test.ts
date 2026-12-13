@@ -164,6 +164,8 @@ describe('@liqora/contracts', () => {
     expect(FEATURE_FLAGS.VERIFIED_MARKET_DATA.enabled).toBe(true);
     expect(FEATURE_FLAGS.DETERMINISTIC_SMC_ENGINE.enabled).toBe(true);
     expect(FEATURE_FLAGS.DETERMINISTIC_SMC_ENGINE.plannedLabel).toBe('Phase 3');
+    expect(FEATURE_FLAGS.AI_EXPLANATIONS.enabled).toBe(true);
+    expect(FEATURE_FLAGS.AI_EXPLANATIONS.plannedLabel).toBe('Phase 4');
     expect(FEATURE_FLAGS.APPROVAL_EXECUTION.plannedLabel).toBe('Planned — Phase 8');
     expect(DEFAULT_SETTINGS.risk_limits.minRiskRewardRatio).toBe(2.0);
   });

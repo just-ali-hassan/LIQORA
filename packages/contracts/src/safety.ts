@@ -27,6 +27,31 @@ export const AiStatusSchema = z.enum(['GEMINI_READY', 'OLLAMA_FALLBACK', 'DETERM
 export type AiStatus = z.infer<typeof AiStatusSchema>;
 
 /**
+ * Per-provider circuit breaker states (`INTEGRATIONS.md §7.3`, `ARCHITECTURE.md §9`).
+ */
+export const AiCircuitStateSchema = z.enum(['CLOSED', 'OPEN', 'HALF_OPEN']);
+export type AiCircuitState = z.infer<typeof AiCircuitStateSchema>;
+
+export const AiProviderHealthSchema = z.object({
+  provider: z.enum(['gemini', 'ollama']),
+  configured: z.boolean(),
+  circuitState: AiCircuitStateSchema,
+  recentFailureCount: z.number().int().nonnegative(),
+  openedAtUtcMs: UtcMsSchema.nullable(),
+  cooldownUntilUtcMs: UtcMsSchema.nullable(),
+});
+export type AiProviderHealth = z.infer<typeof AiProviderHealthSchema>;
+
+export const AiServiceStatusSchema = z.object({
+  status: AiStatusSchema,
+  dailyCallsUsed: z.number().int().nonnegative(),
+  dailyCallCap: z.number().int().nonnegative(),
+  gemini: AiProviderHealthSchema,
+  ollama: AiProviderHealthSchema,
+});
+export type AiServiceStatus = z.infer<typeof AiServiceStatusSchema>;
+
+/**
  * Persisted safety & risk window state (`risk_state` table, `DATABASE.md §6.7`).
  */
 export const RiskStateSchema = z.object({
@@ -105,6 +130,7 @@ export const SystemHealthSchema = z.object({
   uptimeSec: z.number().nonnegative(),
   candleCache: CandleCacheDiagnosticsSchema.optional(),
   binanceThrottler: BinanceThrottlerDiagnosticsSchema.optional(),
+  ai: AiServiceStatusSchema.optional(),
 });
 export type SystemHealth = z.infer<typeof SystemHealthSchema>;
 

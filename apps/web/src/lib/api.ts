@@ -1,4 +1,6 @@
 import {
+  AI_EXPLAIN_PROMPT_VERSION,
+  AiExplanationResultSchema,
   AnalysisSnapshotPayloadSchema,
   ApiErrorResponseSchema,
   MarketCandlesResponseSchema,
@@ -15,6 +17,7 @@ import {
   WatchlistItemSchema,
   apiSuccessSchema,
   z,
+  type AiExplanationResult,
   type AnalysisSnapshotPayload,
   type DataProvenance,
   type MarketCandlesResponse,
@@ -234,4 +237,21 @@ export function fetchSignalById(id: string): Promise<SignalRecord> {
 
 export function fetchStrategies(): Promise<StrategySummary[]> {
   return requestJson('/api/v1/strategies', z.array(StrategySummarySchema));
+}
+
+export function explainSignal(
+  signalId: string,
+  options: { readonly promptVersion?: string; readonly forceRefresh?: boolean } = {},
+): Promise<AiExplanationResult> {
+  return requestJson(
+    `/api/v1/signals/${encodeURIComponent(signalId)}/explain`,
+    AiExplanationResultSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        promptVersion: options.promptVersion ?? AI_EXPLAIN_PROMPT_VERSION,
+        forceRefresh: options.forceRefresh ?? false,
+      }),
+    },
+  );
 }

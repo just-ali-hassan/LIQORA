@@ -157,7 +157,7 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
 | `GET /api/v1/system/status` | P1 | `no-store` | Single authoritative bootstrap payload for `SafetyStatusBar` before `/ws` connects (mode, `liveTradingEnabled`, E-Stop, watchdog, per-symbol feeds, AI status, LAN mode). |
-| `GET /api/v1/system/health` | P1/P2 | `no-store` | Detailed watchdog diagnostics, SQLite quick check & audit chain status, ring buffer key counts, plus Phase 2 `candleCache` and `binanceThrottler` headroom diagnostics. |
+| `GET /api/v1/system/health` | P1/P2/P4 | `no-store` | Detailed watchdog diagnostics, SQLite quick check & audit chain status, ring buffer key counts, Phase 2 `candleCache` / `binanceThrottler` headroom diagnostics, plus Phase 4 `ai` provider & circuit-breaker telemetry. |
 | `POST /api/v1/auth/pin` | P1/LAN | `no-store` | Rate-limited (`5 / 5 min`). Verifies Argon2id/scrypt PIN hash; sets `httpOnly; SameSite=Strict` cookie. |
 | `POST /api/v1/auth/logout` | P1/LAN | `no-store` | Clears LAN session cookie. |
 | `GET /api/v1/auth/session` | P1/LAN | `no-store` | Returns `{ authenticated, lanModeEnabled, bindingAddress }`. |
@@ -179,7 +179,7 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | `GET /api/v1/analysis/latest` | P3 | `no-store` | Query: `symbol`, `tf`. Returns latest deterministic overlays, MTF confluence, `inputHash`, `explanationMode: "DETERMINISTIC_ONLY"`, active signal, and provenance block. |
 | `GET /api/v1/signals` | P3 | `no-store` | Cursor-paginated setups filterable by `symbol`, `tf`, `grade`, `strategyVersionId`, `includeSkip`. Includes provenance block. |
 | `GET /api/v1/signals/:id` | P3 | `no-store` | Returns deterministic checklist, `grade`, invalidation level, trade plan, `inputHash`, `explanationMode`, and nullable `aiRationale`. |
-| `POST /api/v1/signals/:id/explain` | P4 | `no-store` | Rate-limited (`10 / min`). Runs Gemini → Ollama fallback; attaches explanation without altering deterministic fields. |
+| `POST /api/v1/signals/:id/explain` | P4 | `no-store` | Rate-limited (`10 / min`). Accepts optional `{ promptVersion, forceRefresh }`. Returns `(signalId, promptVersion)` cached result (`cached: true`) without burning quota, or runs Gemini → Ollama → `DETERMINISTIC_ONLY` fallback, persists cache + `AiExplanationReady`/`AiDegraded` audit event, and broadcasts `/ws` deltas. |
 
 ### 5.4 Strategies & Custom Strategy Builder
 

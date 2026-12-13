@@ -19,7 +19,7 @@ import { formatProvenanceLabel } from '../lib/provenance.js';
 import { formatTimestampInTimezone } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 import {
-  AiExplanationNotice,
+  AiNarrativeSection,
   CaveatFooter,
   DirectionChip,
   GradeBadge,
@@ -27,7 +27,9 @@ import {
   RuleChecklistList,
   StaleAnalysisBanner,
   TradePlanCard,
+  formatAiProviderBadgeLabel,
   formatGradeDisplay,
+  resolveEffectiveAiResult,
 } from './SignalPresentation.js';
 
 const SYMBOLS = ['ALL', 'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUUSD', 'EURUSD', 'NAS100'] as const;
@@ -51,6 +53,10 @@ export function SignalDetailsScreen() {
     uiSettings,
     setScreen,
     systemStatus,
+    aiExplanationsBySignalId,
+    aiExplanationLoadingIds,
+    aiExplanationErrors,
+    requestSignalExplanation,
   } = useAppState();
 
   const [symbolFilter, setSymbolFilter] = useState<string>('ALL');
@@ -110,6 +116,20 @@ export function SignalDetailsScreen() {
 
   const inspectedSignal = detailRecord ?? activeSelection;
 
+  useEffect(() => {
+    if (inspectedSignal) {
+      void requestSignalExplanation(inspectedSignal.id, { silent: true });
+    }
+  }, [inspectedSignal, requestSignalExplanation]);
+
+  const effectiveAiResult = resolveEffectiveAiResult(
+    inspectedSignal,
+    inspectedSignal ? (aiExplanationsBySignalId[inspectedSignal.id] ?? null) : null,
+  );
+  const headerAiLabel = formatAiProviderBadgeLabel(
+    effectiveAiResult?.provider ?? inspectedSignal?.aiProvider ?? 'deterministic-only',
+  );
+
   const hasAnyStale =
     signalsProvenance?.feedState === 'STALE' ||
     inspectedSignal?.provenance.feedState === 'STALE' ||
@@ -147,8 +167,11 @@ export function SignalDetailsScreen() {
                 >
                   {FEATURE_FLAGS.DETERMINISTIC_SMC_ENGINE.plannedLabel}
                 </span>
-                <span className="rounded border border-border-strong bg-bg-surface px-2 py-0.5 text-[11px] font-semibold text-text-primary">
-                  DETERMINISTIC_ONLY
+                <span
+                  className="rounded border border-border-strong bg-bg-surface px-2 py-0.5 text-[11px] font-semibold text-text-primary"
+                  data-testid="signals-header-ai-badge"
+                >
+                  {headerAiLabel}
                 </span>
               </div>
               <p className="mt-1 text-xs text-text-secondary">
@@ -510,8 +533,28 @@ export function SignalDetailsScreen() {
                     invalidationRule={inspectedSignal.evidence.invalidationRule}
                   />
 
-                  {/* Honest AI Explanation Status (`DETERMINISTIC_ONLY` / `Planned — Phase 4`) */}
-                  <AiExplanationNotice />
+                  {/* Honest AI Explanation Section (`GEMINI` / `OLLAMA LOCAL` / `DETERMINISTIC ONLY`) */}
+                  <AiNarrativeSection
+                    signal={inspectedSignal}
+                    result={
+                      inspectedSignal
+                        ? (aiExplanationsBySignalId[inspectedSignal.id] ?? null)
+                        : null
+                    }
+                    loading={
+                      inspectedSignal ? Boolean(aiExplanationLoadingIds[inspectedSignal.id]) : false
+                    }
+                    error={
+                      inspectedSignal ? (aiExplanationErrors[inspectedSignal.id] ?? null) : null
+                    }
+                    aiStatus={systemStatus?.watchdog.aiStatus}
+                    timezone={uiSettings.timezone}
+                    onExplain={(forceRefresh) => {
+                      if (inspectedSignal) {
+                        void requestSignalExplanation(inspectedSignal.id, { forceRefresh });
+                      }
+                    }}
+                  />
                 </div>
               )}
             </div>

@@ -293,7 +293,7 @@ export const WsOverlaysDeltaSchema = z.object({
 export type WsOverlaysDelta = z.infer<typeof WsOverlaysDeltaSchema>;
 
 export const WsSignalsDeltaSchema = z.object({
-  eventType: z.enum(['SetupDetected', 'SetupGraded']),
+  eventType: z.enum(['SetupDetected', 'SetupGraded', 'AiExplanationReady']),
   provenance: DataProvenanceSchema,
   signal: SignalRecordSchema,
 });

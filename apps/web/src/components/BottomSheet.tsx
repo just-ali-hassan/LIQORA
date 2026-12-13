@@ -2,7 +2,11 @@ import { useRef, useState, type PointerEvent } from 'react';
 import { ChevronDown, ChevronUp, ShieldAlert } from 'lucide-react';
 import { useAppState } from '../state/AppStateContext.js';
 import { AnalysisPanel } from './AnalysisPanel.js';
-import { formatGradeDisplay } from './SignalPresentation.js';
+import {
+  formatAiProviderBadgeLabel,
+  formatGradeDisplay,
+  resolveEffectiveAiResult,
+} from './SignalPresentation.js';
 import { WatchlistRail } from './WatchlistRail.js';
 
 export type MobileSheetSnap = 'peek' | 'half' | 'full';
@@ -15,7 +19,8 @@ const SNAP_CLASSES: Record<MobileSheetSnap, string> = {
 };
 
 export function BottomSheet() {
-  const { zenMode, activeSymbol, activeTimeframe, analysisSnapshot } = useAppState();
+  const { zenMode, activeSymbol, activeTimeframe, analysisSnapshot, aiExplanationsBySignalId } =
+    useAppState();
   const [snap, setSnap] = useState<MobileSheetSnap>('peek');
   const [activeTab, setActiveTab] = useState<MobileSheetTab>('analysis');
   const dragStartYRef = useRef<number | null>(null);
@@ -25,6 +30,13 @@ export function BottomSheet() {
   }
 
   const activeSignal = analysisSnapshot?.activeSignal ?? null;
+  const effectiveAi = resolveEffectiveAiResult(
+    activeSignal,
+    activeSignal ? (aiExplanationsBySignalId[activeSignal.id] ?? null) : null,
+  );
+  const aiBadgeLabel = formatAiProviderBadgeLabel(
+    effectiveAi?.provider ?? activeSignal?.aiProvider ?? 'deterministic-only',
+  );
   const peekSummary = activeSignal
     ? `${activeSignal.direction} · Grade: ${formatGradeDisplay(activeSignal.grade)} · R:R ${activeSignal.rrRatio.toFixed(2)}`
     : `NO SETUP · Grade: Skip · ${analysisSnapshot?.ltfBias ?? 'NEUTRAL'}`;
@@ -79,10 +91,18 @@ export function BottomSheet() {
               >
                 {peekSummary}
               </span>
+              <span
+                className="rounded border border-border-strong bg-bg-base px-1.5 py-0.5 text-[10px] font-bold text-text-primary"
+                data-testid="mobile-sheet-peek-ai-badge"
+              >
+                {aiBadgeLabel}
+              </span>
             </div>
             <div className="mt-0.5 flex items-center gap-1 text-[11px] text-text-secondary">
               <ShieldAlert className="h-3 w-3 shrink-0 text-warn-text" aria-hidden="true" />
-              <span className="truncate">Deterministic SMC · P4 AI · Not financial advice</span>
+              <span className="truncate">
+                Deterministic SMC · {aiBadgeLabel} · Not financial advice
+              </span>
             </div>
           </div>
 

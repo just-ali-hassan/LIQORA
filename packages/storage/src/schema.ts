@@ -266,3 +266,38 @@ export const analysisSnapshots = sqliteTable(
     ),
   ],
 );
+
+export const signalAiExplanations = sqliteTable(
+  'signal_ai_explanations',
+  {
+    id: text('id').primaryKey(),
+    signalId: text('signal_id')
+      .notNull()
+      .references(() => signals.id, { onDelete: 'cascade' }),
+    promptVersion: text('prompt_version').notNull(),
+    inputHash: text('input_hash').notNull(),
+    explanationMode: text('explanation_mode').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    latencyMs: integer('latency_ms').notNull(),
+    degradedReason: text('degraded_reason'),
+    explanationJson: text('explanation_json').notNull(),
+    tokenUsageJson: text('token_usage_json'),
+    generatedUtcMs: integer('generated_utc_ms').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_signal_ai_explanations_key').on(table.signalId, table.promptVersion),
+    index('idx_signal_ai_explanations_hash').on(table.inputHash),
+    check(
+      'chk_signal_ai_explanations_mode',
+      sql`${table.explanationMode} IN ('DETERMINISTIC_ONLY','AI_ENRICHED')`,
+    ),
+    check(
+      'chk_signal_ai_explanations_provider',
+      sql`${table.provider} IN ('gemini','ollama','deterministic-only')`,
+    ),
+    check('chk_signal_ai_explanations_latency', sql`${table.latencyMs} >= 0`),
+  ],
+);

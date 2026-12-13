@@ -203,8 +203,10 @@ test.describe('LIQORA Slice 3C Deterministic SMC Overlays & Signal Details E2E',
       await expect(page.getByTestId('chart-overlay-summary')).toContainText(
         'visible deterministic overlays',
       );
-      await expect(page.getByTestId('ai-analysis-panel')).toContainText('DETERMINISTIC_ONLY');
-      await expect(page.getByTestId('ai-analysis-panel')).toContainText('Planned — Phase 4');
+      await expect(
+        page.getByTestId('ai-analysis-panel').getByTestId('ai-provider-badge'),
+      ).toHaveText('DETERMINISTIC ONLY');
+      await expect(page.getByTestId('ai-analysis-panel')).toContainText('Phase 4');
       await expect(page.getByTestId('estop-button')).toBeVisible();
     } else {
       await expect(page.getByTestId('mobile-estop-button')).toBeVisible();
@@ -606,6 +608,48 @@ test.describe('LIQORA Slice 3C Deterministic SMC Overlays & Signal Details E2E',
         });
       }
 
+      if (pathname.startsWith('/api/v1/signals/') && pathname.endsWith('/explain')) {
+        const parts = pathname.split('/');
+        const id = parts[parts.length - 2];
+        const found = allSignals.find((s) => s.id === id) ?? signalAPlus;
+        return route.fulfill({
+          json: envelope({
+            signalId: found.id,
+            promptVersion: 'setup-explain-v1',
+            inputHash: found.inputHash,
+            explanationMode: 'DETERMINISTIC_ONLY',
+            provider: 'deterministic-only',
+            model: 'deterministic-engine',
+            cached: false,
+            generatedUtcMs: nowUtcMs,
+            latencyMs: 3,
+            degradedReason: 'gemini not configured; ollama not configured',
+            explanation: {
+              rationale: `Deterministic SMC analysis for ${found.symbol} ${found.tf}: ${found.direction} graded ${found.grade}.`,
+              invalidationSummary: `Setup invalidates on close beyond ${found.invalidationPrice}.`,
+              riskRewardSummary: `Entry ${found.entryPrice}, SL ${found.slPrice}, TP1 ${found.tp1Price} (R:R ${found.rrRatio.toFixed(2)}).`,
+              qualifiedConfidence: {
+                level: 'MODERATE',
+                evidenceBasis: `${found.evidence.passedRulesCount}/6 deterministic rules confirmed.`,
+              },
+              evidenceChecklist: ['HTF_BIAS_ALIGNED: Deterministic baseline check'],
+              caveat:
+                'Analysis only — not financial advice. No outcome is guaranteed. Verify independently before acting.',
+              groundedLevels: {
+                direction: found.direction,
+                grade: found.grade,
+                entryPrice: found.entryPrice,
+                slPrice: found.slPrice,
+                tp1Price: found.tp1Price,
+                tp2Price: found.tp2Price,
+                invalidationPrice: found.invalidationPrice,
+                rrRatio: found.rrRatio,
+              },
+            },
+          }),
+        });
+      }
+
       if (pathname.startsWith('/api/v1/signals/')) {
         const id = pathname.split('/').pop();
         const found = allSignals.find((s) => s.id === id) ?? signalAPlus;
@@ -643,8 +687,12 @@ test.describe('LIQORA Slice 3C Deterministic SMC Overlays & Signal Details E2E',
     await expect(page.getByTestId('deterministic-rule-checklist')).toContainText(
       'Confirmed inside NY AM Killzone (EDT)',
     );
-    await expect(page.getByTestId('signal-detail-panel')).toContainText('DETERMINISTIC_ONLY');
-    await expect(page.getByTestId('signal-detail-panel')).toContainText('Planned — Phase 4');
+    await expect(
+      page.getByTestId('signal-detail-panel').getByTestId('ai-provider-badge'),
+    ).toHaveText('DETERMINISTIC ONLY');
+    await expect(page.getByTestId('signal-detail-panel')).toContainText(
+      'AI explanation unavailable — deterministic analysis only',
+    );
 
     // WCAG 2.2 AA on Dark, Light, and Color-Blind themes on Signal Details
     await assertZeroAxeViolations(page, `${isMobile ? 'mobile' : 'desktop'}-signals-dark`);

@@ -7,7 +7,14 @@ import {
 } from './analysis.js';
 import { DecimalStringSchema, TimeframeSchema, UlidSchema, UtcMsSchema } from './common.js';
 import { DataProvenanceSchema } from './provenance.js';
-import { AiStatusSchema } from './safety.js';
+import {
+  AiCircuitStateSchema,
+  AiProviderHealthSchema,
+  AiServiceStatusSchema,
+  type AiCircuitState,
+  type AiProviderHealth,
+  type AiServiceStatus,
+} from './safety.js';
 
 /**
  * Versioned prompt identifier for deterministic setup explanation (`INTEGRATIONS.md §7.3`).
@@ -32,11 +39,14 @@ export type AiProvenanceProvider = z.infer<typeof AiProvenanceProviderSchema>;
 export const AiConfidenceLevelSchema = z.enum(['LOW', 'MODERATE', 'HIGH']);
 export type AiConfidenceLevel = z.infer<typeof AiConfidenceLevelSchema>;
 
-/**
- * Per-provider circuit breaker states (`INTEGRATIONS.md §7.3`, `ARCHITECTURE.md §9`).
- */
-export const AiCircuitStateSchema = z.enum(['CLOSED', 'OPEN', 'HALF_OPEN']);
-export type AiCircuitState = z.infer<typeof AiCircuitStateSchema>;
+export {
+  AiCircuitStateSchema,
+  AiProviderHealthSchema,
+  AiServiceStatusSchema,
+  type AiCircuitState,
+  type AiProviderHealth,
+  type AiServiceStatus,
+};
 
 export const AiQualifiedConfidenceSchema = z.object({
   level: AiConfidenceLevelSchema,
@@ -130,22 +140,3 @@ export const AiExplanationResultSchema = z.object({
   tokenUsage: AiTokenUsageSchema.optional(),
 });
 export type AiExplanationResult = z.infer<typeof AiExplanationResultSchema>;
-
-export const AiProviderHealthSchema = z.object({
-  provider: z.enum(['gemini', 'ollama']),
-  configured: z.boolean(),
-  circuitState: AiCircuitStateSchema,
-  recentFailureCount: z.number().int().nonnegative(),
-  openedAtUtcMs: UtcMsSchema.nullable(),
-  cooldownUntilUtcMs: UtcMsSchema.nullable(),
-});
-export type AiProviderHealth = z.infer<typeof AiProviderHealthSchema>;
-
-export const AiServiceStatusSchema = z.object({
-  status: AiStatusSchema,
-  dailyCallsUsed: z.number().int().nonnegative(),
-  dailyCallCap: z.number().int().nonnegative(),
-  gemini: AiProviderHealthSchema,
-  ollama: AiProviderHealthSchema,
-});
-export type AiServiceStatus = z.infer<typeof AiServiceStatusSchema>;

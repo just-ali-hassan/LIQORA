@@ -1,19 +1,28 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { SUPPORTED_EXPLAIN_PROMPT_VERSIONS, type AiExplanationService } from '@liqora/ai-layer';
 import {
+  AiExplanationResultSchema,
   AnalysisLatestQuerySchema,
   AnalysisSnapshotPayloadSchema,
+  ExplainSignalInputSchema,
+  ExplainSignalRequestSchema,
   SignalIdParamsSchema,
   SignalRecordSchema,
   SignalsListQuerySchema,
   SignalsListResponseSchema,
   StrategySummarySchema,
+  WsSignalsDeltaSchema,
   z,
+  type AI_EXPLAIN_PROMPT_VERSION,
   type Clock,
 } from '@liqora/contracts';
 import type { HybridMarketDataRouter } from '@liqora/market-data';
 import type { StorageRuntime } from '@liqora/storage';
 import type { AnalysisService } from '../services/analysis-service.js';
+import type { LiqoraEventBus } from '../services/event-bus.js';
+import type { SlidingWindowRateLimiter } from '../services/rate-limiter.js';
+import type { WsHub } from '../ws/hub.js';
 import { sendDomainError, sendSuccess } from './helpers.js';
 
 export interface AnalysisRouteDeps {
@@ -21,6 +30,10 @@ export interface AnalysisRouteDeps {
   readonly storage: StorageRuntime;
   readonly marketAdapter: HybridMarketDataRouter;
   readonly analysisService: AnalysisService;
+  readonly aiService: AiExplanationService;
+  readonly aiExplainRateLimiter: SlidingWindowRateLimiter;
+  readonly eventBus: LiqoraEventBus;
+  readonly wsHub: WsHub;
   readonly getWatchlistSymbols: () => readonly string[];
 }
 
@@ -138,6 +151,150 @@ export function registerAnalysisRoutes(app: FastifyInstance, deps: AnalysisRoute
       }
 
       return sendSuccess(request, reply, deps.clock, SignalRecordSchema.parse(signal));
+    },
+  );
+
+  typedApp.post(
+    '/api/v1/signals/:id/explain',
+    {
+      schema: {
+        params: SignalIdParamsSchema,
+      },
+    },
+    async (request, reply) => {
+      const bodyParsed = ExplainSignalRequestSchema.safeParse(request.body ?? {});
+      if (!bodyParsed.success) {
+        return sendDomainError(
+          request,
+          reply,
+          'VALIDATION_ERROR',
+          'Invalid AI explanation request body.',
+          { issues: bodyParsed.error.issues },
+        );
+      }
+
+      const { promptVersion, forceRefresh } = bodyParsed.data;
+      if (
+        !SUPPORTED_EXPLAIN_PROMPT_VERSIONS.includes(
+          promptVersion as typeof AI_EXPLAIN_PROMPT_VERSION,
+        )
+      ) {
+        return sendDomainError(
+          request,
+          reply,
+          'VALIDATION_ERROR',
+          `Unsupported promptVersion '${promptVersion}'.`,
+          { supportedPromptVersions: SUPPORTED_EXPLAIN_PROMPT_VERSIONS },
+        );
+      }
+
+      const rateCheck = deps.aiExplainRateLimiter.consume('ai:explain');
+      if (!rateCheck.allowed) {
+        reply.header('Retry-After', String(rateCheck.retryAfterSec));
+        return sendDomainError(
+          request,
+          reply,
+          'RATE_LIMITED',
+          `AI explanation rate limit exceeded (10 requests/min). Retry after ${rateCheck.retryAfterSec}s.`,
+          { retryAfterSec: rateCheck.retryAfterSec },
+        );
+      }
+
+      const signal = deps.storage.repos.analysis.getSignalById(
+        request.params.id,
+        deps.analysisService.resolveSignalProvenance,
+      );
+      if (!signal) {
+        return sendDomainError(
+          request,
+          reply,
+          'NOT_FOUND',
+          `Signal '${request.params.id}' not found.`,
+        );
+      }
+
+      if (!forceRefresh) {
+        const cached = deps.storage.repos.aiExplanations.getCached(
+          signal.id,
+          promptVersion,
+          signal.inputHash,
+        );
+        if (cached) {
+          return sendSuccess(request, reply, deps.clock, AiExplanationResultSchema.parse(cached));
+        }
+      }
+
+      const strategies = deps.storage.repos.analysis.listStrategies();
+      const matchedStrategy = strategies.find(
+        (s) =>
+          s.activeVersionId === signal.strategyVersionId ||
+          s.activeVersion?.id === signal.strategyVersionId,
+      );
+
+      const explainInput = ExplainSignalInputSchema.parse({
+        signalId: signal.id,
+        symbol: signal.symbol,
+        tf: signal.tf,
+        provenance: signal.provenance,
+        strategyName: matchedStrategy?.name ?? 'SMC/ICT Baseline v1',
+        strategyVersionId: signal.strategyVersionId,
+        direction: signal.direction,
+        grade: signal.grade,
+        entryPrice: signal.entryPrice,
+        slPrice: signal.slPrice,
+        tp1Price: signal.tp1Price,
+        tp2Price: signal.tp2Price,
+        invalidationPrice: signal.invalidationPrice,
+        rrRatio: signal.rrRatio,
+        inputHash: signal.inputHash,
+        candleOpenUtcMs: signal.candleOpenUtcMs,
+        evidence: signal.evidence,
+      });
+
+      const generated = await deps.aiService.explainSignal(explainInput, { promptVersion });
+      const persisted = deps.storage.repos.aiExplanations.saveAndAudit({
+        result: generated,
+        source: 'api:signals:explain',
+        correlationId: String(request.id),
+      });
+
+      deps.eventBus.emit({
+        type: persisted.explanationMode === 'AI_ENRICHED' ? 'AiExplanationReady' : 'AiDegraded',
+        source: 'ai-layer',
+        correlationId: String(request.id),
+        payload: {
+          signalId: persisted.signalId,
+          promptVersion: persisted.promptVersion,
+          inputHash: persisted.inputHash,
+          provider: persisted.provider,
+          model: persisted.model,
+          explanationMode: persisted.explanationMode,
+          degradedReason: persisted.degradedReason,
+        },
+      });
+
+      const aiStatus = deps.aiService.getStatus();
+      deps.wsHub.broadcastDelta('system_health', {
+        aiStatus: aiStatus.status,
+        ai: aiStatus,
+      });
+
+      if (persisted.explanationMode === 'AI_ENRICHED') {
+        const updatedSignal = deps.storage.repos.analysis.getSignalById(
+          signal.id,
+          deps.analysisService.resolveSignalProvenance,
+        );
+        if (updatedSignal) {
+          const wsSignalData = WsSignalsDeltaSchema.parse({
+            eventType: 'AiExplanationReady',
+            provenance: updatedSignal.provenance,
+            signal: updatedSignal,
+          });
+          deps.wsHub.broadcastDelta('signals', wsSignalData);
+        }
+      }
+
+      return sendSuccess(request, reply, deps.clock, AiExplanationResultSchema.parse(persisted));
     },
   );
 

@@ -242,6 +242,9 @@ importers:
       '@fastify/websocket':
         specifier: 11.3.8
         version: 11.3.8
+      '@liqora/ai-layer':
+        specifier: workspace:*
+        version: link:../../packages/ai-layer
       '@liqora/analysis-engine':
         specifier: workspace:*
         version: link:../../packages/analysis-engine

@@ -19,6 +19,7 @@
     "@fastify/swagger": "9.10.0",
     "@fastify/swagger-ui": "6.1.5",
     "@fastify/websocket": "11.3.8",
+    "@liqora/ai-layer": "workspace:*",
     "@liqora/analysis-engine": "workspace:*",
     "@liqora/contracts": "workspace:*",
     "@liqora/execution": "workspace:*",

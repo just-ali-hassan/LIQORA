@@ -4,7 +4,17 @@ export {
   createBackendLogger,
   type CreateBackendLoggerOptions,
 } from './logger.js';
-export { createBackendApp, type BackendAppHandle, type CreateBackendAppOptions } from './app.js';
+export {
+  createBackendApp,
+  type BackendAppHandle,
+  type CreateBackendAiOptions,
+  type CreateBackendAppOptions,
+} from './app.js';
+export {
+  SlidingWindowRateLimiter,
+  type RateLimitCheckResult,
+  type SlidingWindowRateLimiterOptions,
+} from './services/rate-limiter.js';
 export { CandleRingBuffer, type RingBufferOptions } from './services/ring-buffer.js';
 export {
   LiqoraEventBus,

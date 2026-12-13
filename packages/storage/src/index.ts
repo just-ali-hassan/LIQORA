@@ -38,4 +38,5 @@ export {
   type SaveAnalysisSnapshotInput,
   type UpsertSignalInput,
 } from './repos/analysis-repo.js';
+export { AiExplanationRepo, type SaveAiExplanationInput } from './repos/ai-explanation-repo.js';
 export * as storageSchema from './schema.js';
