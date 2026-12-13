@@ -17,35 +17,55 @@ import type {
   UnsubscribeFn,
 } from './types.js';
 
+export interface RegisteredMarketAdapter {
+  readonly adapter: MarketDataAdapter;
+  readonly enabled: boolean;
+  readonly symbols?: readonly string[];
+}
+
 export interface HybridMarketDataRouterOptions {
   readonly mockAdapter: MockMarketDataAdapter;
   readonly binanceAdapter?: BinancePublicAdapter;
   readonly binanceEnabled: boolean;
+  readonly additionalAdapters?: readonly RegisteredMarketAdapter[];
 }
 
 /**
  * Routes crypto symbols (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`) to `BinancePublicAdapter`
- * when `binanceEnabled === true`, while routing non-crypto symbols (`XAUUSD`, `EURUSD`, `NAS100`)
- * and offline/test mode cleanly to `MockMarketDataAdapter`.
- * Provenance is preserved strictly per-symbol (`binance-public` vs `mock-seeded`).
+ * when `binanceEnabled === true`, routes symbols claimed by enabled `additionalAdapters`
+ * (e.g., future FX/Metals/Index adapters) to their respective adapter, and routes
+ * remaining symbols or disabled/offline feeds cleanly to `MockMarketDataAdapter`.
+ * Provenance is preserved strictly per-symbol (`binance-public` vs `mock-seeded` vs pluggable adapters).
  */
 export class HybridMarketDataRouter implements MarketDataAdapter {
   readonly #mockAdapter: MockMarketDataAdapter;
   readonly #binanceAdapter: BinancePublicAdapter | undefined;
   readonly #binanceEnabled: boolean;
+  readonly #additionalAdapters: readonly RegisteredMarketAdapter[];
 
   constructor(options: HybridMarketDataRouterOptions) {
     this.#mockAdapter = options.mockAdapter;
     this.#binanceAdapter = options.binanceAdapter;
     this.#binanceEnabled = options.binanceEnabled && options.binanceAdapter !== undefined;
+    this.#additionalAdapters = (options.additionalAdapters ?? []).map((entry) => ({
+      adapter: entry.adapter,
+      enabled: entry.enabled,
+      ...(entry.symbols !== undefined
+        ? { symbols: entry.symbols.map((s) => s.toUpperCase()) }
+        : {}),
+    }));
   }
 
   get id(): string {
-    return this.#binanceEnabled ? 'hybrid-router' : this.#mockAdapter.id;
+    const hasEnabledAdditional = this.#additionalAdapters.some((entry) => entry.enabled);
+    return this.#binanceEnabled || hasEnabledAdditional ? 'hybrid-router' : this.#mockAdapter.id;
   }
 
   get provenance(): 'MOCK' | 'VERIFIED' {
-    return this.#binanceEnabled ? 'VERIFIED' : 'MOCK';
+    const hasVerifiedAdditional = this.#additionalAdapters.some(
+      (entry) => entry.enabled && entry.adapter.provenance === 'VERIFIED',
+    );
+    return this.#binanceEnabled || hasVerifiedAdditional ? 'VERIFIED' : 'MOCK';
   }
 
   get capabilities(): MarketAdapterCapabilities {
@@ -64,10 +84,28 @@ export class HybridMarketDataRouter implements MarketDataAdapter {
     return this.#binanceEnabled;
   }
 
+  #adapterSupportsSymbol(entry: RegisteredMarketAdapter, normalizedSymbol: string): boolean {
+    if (entry.adapter.supportsSymbol) {
+      return entry.adapter.supportsSymbol(normalizedSymbol);
+    }
+    if (entry.symbols) {
+      return entry.symbols.includes(normalizedSymbol);
+    }
+    if (entry.adapter.supportedSymbols) {
+      return entry.adapter.supportedSymbols.some((s) => s.toUpperCase() === normalizedSymbol);
+    }
+    return false;
+  }
+
   resolveAdapter(symbol: string): MarketDataAdapter {
     const normalized = symbol.toUpperCase();
     if (this.#binanceEnabled && this.#binanceAdapter?.supportsSymbol(normalized)) {
       return this.#binanceAdapter;
+    }
+    for (const entry of this.#additionalAdapters) {
+      if (entry.enabled && this.#adapterSupportsSymbol(entry, normalized)) {
+        return entry.adapter;
+      }
     }
     return this.#mockAdapter;
   }
@@ -113,14 +151,18 @@ export class HybridMarketDataRouter implements MarketDataAdapter {
   }
 
   getTransportHealth(): TransportHealth {
-    const mockHealth = this.#mockAdapter.getTransportHealth();
-    if (!this.#binanceEnabled || !this.#binanceAdapter) {
-      return mockHealth;
+    const healthChecks: TransportHealth[] = [this.#mockAdapter.getTransportHealth()];
+    if (this.#binanceEnabled && this.#binanceAdapter) {
+      healthChecks.push(this.#binanceAdapter.getTransportHealth());
     }
-    const binanceHealth = this.#binanceAdapter.getTransportHealth();
+    for (const entry of this.#additionalAdapters) {
+      if (entry.enabled) {
+        healthChecks.push(entry.adapter.getTransportHealth());
+      }
+    }
     return {
-      connected: mockHealth.connected && binanceHealth.connected,
-      lastHeartbeatUtc: Math.max(mockHealth.lastHeartbeatUtc, binanceHealth.lastHeartbeatUtc),
+      connected: healthChecks.every((h) => h.connected),
+      lastHeartbeatUtc: Math.max(...healthChecks.map((h) => h.lastHeartbeatUtc)),
     };
   }
 
@@ -128,7 +170,7 @@ export class HybridMarketDataRouter implements MarketDataAdapter {
     const providers: MarketProviderInfo[] = [];
 
     const mockSymbols = watchlistSymbols.filter(
-      (sym) => !this.#binanceEnabled || !this.#binanceAdapter?.supportsSymbol(sym),
+      (sym) => this.resolveProviderId(sym) === this.#mockAdapter.id,
     );
     const mockStale = mockSymbols.some(
       (sym) => this.#mockAdapter.getProvenance(sym).feedState === 'STALE',
@@ -178,6 +220,37 @@ export class HybridMarketDataRouter implements MarketDataAdapter {
       });
     }
 
+    for (const entry of this.#additionalAdapters) {
+      const configuredSymbols = entry.symbols ?? entry.adapter.supportedSymbols ?? [];
+      const routedSymbols = entry.enabled
+        ? watchlistSymbols.filter((sym) => this.#adapterSupportsSymbol(entry, sym.toUpperCase()))
+        : [];
+      const anyStale =
+        !entry.enabled ||
+        routedSymbols.some((sym) => entry.adapter.getProvenance(sym).feedState === 'STALE');
+      const allClosed =
+        entry.enabled &&
+        routedSymbols.length > 0 &&
+        routedSymbols.every(
+          (sym) => entry.adapter.getProvenance(sym).feedState === 'MARKET_CLOSED',
+        );
+      const lastBackfillUtcMs = entry.adapter.getLastBackfillUtcMs?.() ?? null;
+
+      providers.push({
+        id: entry.adapter.id,
+        provenance: entry.adapter.provenance,
+        feedState: anyStale ? 'STALE' : allClosed ? 'MARKET_CLOSED' : 'HEALTHY',
+        configured: entry.enabled,
+        symbols: [...configuredSymbols],
+        lastBackfillUtcMs,
+        capabilities: {
+          supportedTimeframes: [...entry.adapter.capabilities.supportedTimeframes],
+          supportsLiveStream: entry.adapter.capabilities.supportsLiveStream,
+          hasScheduledClosures: entry.adapter.capabilities.hasScheduledClosures,
+        },
+      });
+    }
+
     return providers;
   }
 
@@ -185,6 +258,9 @@ export class HybridMarketDataRouter implements MarketDataAdapter {
     await this.#mockAdapter.close();
     if (this.#binanceAdapter) {
       await this.#binanceAdapter.close();
+    }
+    for (const entry of this.#additionalAdapters) {
+      await entry.adapter.close();
     }
   }
 }

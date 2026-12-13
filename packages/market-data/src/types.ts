@@ -136,6 +136,8 @@ export interface MarketDataAdapter {
   readonly id: string;
   readonly provenance: ProvenanceKind;
   readonly capabilities: MarketAdapterCapabilities;
+  readonly supportedSymbols?: readonly string[];
+  supportsSymbol?(symbol: string): boolean;
   getHistory(symbol: string, tf: Timeframe, range: TimeRangeUtc): Promise<Candle[]>;
   subscribeCandles(
     symbol: string,
@@ -145,6 +147,7 @@ export interface MarketDataAdapter {
   getSessionCalendar(symbol: string): SessionCalendar;
   getProvenance(symbol: string): DataProvenance;
   getLatestQuote?(symbol: string): LatestQuote;
+  getLastBackfillUtcMs?(): number | null;
   getScenario?(): MockScenario;
   getTransportHealth(): TransportHealth;
   close(): Promise<void>;

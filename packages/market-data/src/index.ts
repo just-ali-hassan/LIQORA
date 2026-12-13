@@ -44,4 +44,8 @@ export {
   type FeedStaleReason,
   type RegisterFeedSymbolOptions,
 } from './feed-health-monitor.js';
-export { HybridMarketDataRouter, type HybridMarketDataRouterOptions } from './router.js';
+export {
+  HybridMarketDataRouter,
+  type HybridMarketDataRouterOptions,
+  type RegisteredMarketAdapter,
+} from './router.js';

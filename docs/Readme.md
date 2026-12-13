@@ -58,6 +58,7 @@
 | Document | Purpose |
 | :--- | :--- |
 | [./INTEGRATIONS.md](./INTEGRATIONS.md) | Seeded MTF mock generator, Binance Spot + 23h WS rotation + 75% weight throttler + Testnet, Exness Phase 2b spike, Gemini/Ollama, Telegram |
+| [./ADR_EXNESS_FX_SPIKE.md](./ADR_EXNESS_FX_SPIKE.md) | Phase 2b ADR & technical spike for `XAUUSD`, `EURUSD`, `NAS100` (MT5 sidecar vs. FX APIs vs. `MOCK DATA` retention in `v0.2.0`) |
 | [./MCP_CONNECTION.md](./MCP_CONNECTION.md) | Dev-time MCP isolation (`context7`, `chrome-devtools`, disposable dev DB), pinned `.mcp.example.json`, Phase 7+ read-only `stdio` MCP server |
 
 ### Feature Spec, Implementation & Ops

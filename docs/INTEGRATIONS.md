@@ -15,7 +15,7 @@
 | **`MockMarketDataAdapter`** | Seeded QA candles | Phase 1 | None (offline deterministic) | **Enabled** (`MOCK DATA`) |
 | **Binance Spot Public** | Market data (REST + WS) | Phase 2 | Keyless public endpoints | Disabled until Phase 2 |
 | **Binance Spot Testnet** | Staging execution & reconciliation | Phase 8 | Testnet trade-only key | Required pre-live gate |
-| **Exness / FX Spike** | FX, Gold & Indices research | Phase 2b | Read-only vs. MT5 sidecar | Disabled (`MOCK` until verified) |
+| **Exness / FX Spike** | FX, Gold & Indices research | Phase 2b (Spike Complete) | Read-only vs. MT5 sidecar | Deferred (`MOCK DATA` retained in `v0.2.0`; see [ADR_EXNESS_FX_SPIKE.md](./ADR_EXNESS_FX_SPIKE.md)) |
 | **Lightweight Charts** | Canvas candlestick & overlay rendering | Phase 1 | Apache 2.0 open source | **Enabled** (charting only) |
 | **Gemini API** | Primary AI rationale & rule drafts | Phase 4 | Backend `GEMINI_API_KEY` | Disabled until Phase 4 |
 | **Ollama Local** | Offline AI fallback | Phase 4 | `127.0.0.1:11434` (no key) | Fallback chain |
@@ -104,20 +104,21 @@ Runs at adapter startup and periodically every `5 minutes`:
 
 ## 5. Exness / Forex / Gold Verification Spike (Phase 2b)
 
+> **Spike Outcome (Slice 2C):** Completed in [ADR_EXNESS_FX_SPIKE.md](./ADR_EXNESS_FX_SPIKE.md). **Decision:** **NO-GO** for live Exness/FX feed activation in Phase 2 (`v0.2.0`); `XAUUSD`, `EURUSD`, and `NAS100` remain explicitly on `MockMarketDataAdapter` (`MOCK DATA` provenance), while `MarketDataAdapter` and `HybridMarketDataRouter.additionalAdapters` provide the zero-refactor drop-in boundary for a future opt-in MT5 sidecar or FX API adapter.
+
 ### 5.1 Decoupled Verification Strategy
 Read-only FX, Metals, and Index data (`XAUUSD`, `EURUSD`, `NAS100`) is evaluated independently from Exness trade execution so Signal Mode charting can be validated without enabling live broker trading.
 
-Two integration candidates will be evaluated during the Phase 2b spike:
-- **Path A — Isolated Windows MT5 Python Sidecar:** Disabled by default; runs strictly on `127.0.0.1` behind `MarketDataAdapter` and `ExecutionAdapter` with a per-launch 256-bit shared token and `5s` data / `10s` order `AbortController` timeouts (`ARCHITECTURE.md §14`).
-- **Path B — Standalone Verified FX/Metals Feed:** Dedicated read-only market-data API for `XAUUSD`, `EURUSD`, `NAS100` in Signal Mode while execution remains manual or evaluated separately.
+Two integration candidates were evaluated during the Phase 2b spike (full matrix and ToS/security analysis in [ADR_EXNESS_FX_SPIKE.md](./ADR_EXNESS_FX_SPIKE.md)):
+- **Path A — Isolated Windows MT5 Python Sidecar:** Disabled by default (`MT5_SIDECAR_ENABLED=false`); runs strictly on `127.0.0.1` behind `MarketDataAdapter` and `ExecutionAdapter` with a per-launch 256-bit shared token and `5s` data / `10s` order `AbortController` timeouts (`ARCHITECTURE.md §14`). Requires local MT5 Windows desktop terminal + Exness login; Exness MT5 uses `UTC+0`, suffixes `m`/`c`, and `USTEC`/`USTECm` for Nasdaq 100.
+- **Path B — Standalone Verified FX/Metals Feed:** Dedicated read-only market-data API (e.g., Twelve Data / OANDA Practice) for `XAUUSD`, `EURUSD`, `NAS100` in Signal Mode while execution remains manual or evaluated separately.
 
-### 5.2 Mandatory Phase 2b Spike Verification Checklist
-- [ ] Verify current official Exness API / MetaTrader 5 terms, automation policies, and account permissions.
-- [ ] Verify broker server timezone normalization (e.g., MT5 `GMT+2` / `GMT+3` DST transitions converted accurately to strict UTC epoch ms).
-- [ ] Verify account-type symbol suffix mapping (`XAUUSDm`, `XAUUSDc`, `EURUSDm` → canonical `XAUUSD`, `EURUSD`).
-- [ ] Verify exact weekend & daily rollover `MARKET_CLOSED` schedules so quiet rollover windows never trigger false `STALE` warnings.
-- [ ] Verify tick size, contract multiplier, and lot step alignment in `instruments`.
-- [ ] Execute sidecar hang/kill fault-injection test proving Fastify remains responsive and immediately fails closed to `STALE` / `UNKNOWN`.
+### 5.2 Phase 2b Spike Findings & Pre-Activation Verification Checklist
+- [x] **Technical Spike Complete ([ADR_EXNESS_FX_SPIKE.md](./ADR_EXNESS_FX_SPIKE.md)):** Evaluated official Exness/MT5 Windows IPC constraints, ToS/credential boundaries, `USTEC`/`XAUUSDm`/`EURUSDm` symbol mapping, Exness `UTC+0` server time, and alternative read-only FX APIs; confirmed `XAUUSD`, `EURUSD`, and `NAS100` stay on `MockMarketDataAdapter` for `v0.2.0`.
+- [ ] *(Pre-activation gate if Path A/B is enabled later)* Verify live account-type symbol suffix mapping (`XAUUSDm`, `XAUUSDc`, `EURUSDm`, `USTECm` → canonical `XAUUSD`, `EURUSD`, `NAS100`).
+- [ ] *(Pre-activation gate)* Verify DST-aware `America/New_York` weekend & daily rollover `MARKET_CLOSED` schedules so quiet rollover windows never trigger false `STALE` warnings.
+- [ ] *(Pre-activation gate)* Verify tick size, contract multiplier, and lot step alignment in `instruments`.
+- [ ] *(Pre-activation gate)* Execute sidecar hang/kill fault-injection test proving Fastify remains responsive and immediately fails closed to `STALE` / `UNKNOWN`.
 
 ---
 
