@@ -488,6 +488,12 @@ describe('@liqora/storage Phase 1 persistence', () => {
       expect(runtime.repos.candles.getLatestOpenTimeUtcMs('binance-public', 'BTCUSDT', '15m')).toBe(
         t1,
       );
+      expect(runtime.repos.candles.getCacheSummary('binance-public')).toEqual({
+        totalVerifiedCandles: 4,
+        lastIngestedUtcMs: nowUtcMs,
+        bySymbol: { BTCUSDT: 4 },
+        readyTimeframesBySymbol: { BTCUSDT: ['15m', '1h'] },
+      });
 
       const queried = runtime.repos.candles.queryCandles({
         provider: 'binance-public',

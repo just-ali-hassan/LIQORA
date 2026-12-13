@@ -162,12 +162,14 @@ export class HybridMarketDataRouter implements MarketDataAdapter {
           (sym) => this.#binanceAdapter?.getProvenance(sym).feedState === 'STALE',
         );
 
+      const lastBackfillUtcMs = this.#binanceAdapter.getLastBackfillUtcMs();
       providers.push({
         id: this.#binanceAdapter.id,
         provenance: this.#binanceAdapter.provenance,
         feedState: this.#binanceEnabled ? (anyStale ? 'STALE' : 'HEALTHY') : 'STALE',
         configured: this.#binanceEnabled,
         symbols: [...this.#binanceAdapter.supportedSymbols],
+        ...(lastBackfillUtcMs !== null ? { lastBackfillUtcMs } : { lastBackfillUtcMs: null }),
         capabilities: {
           supportedTimeframes: [...this.#binanceAdapter.capabilities.supportedTimeframes],
           supportsLiveStream: this.#binanceAdapter.capabilities.supportsLiveStream,

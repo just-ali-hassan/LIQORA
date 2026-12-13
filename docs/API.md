@@ -154,7 +154,7 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
 | `GET /api/v1/system/status` | P1 | `no-store` | Single authoritative bootstrap payload for `SafetyStatusBar` before `/ws` connects (mode, `liveTradingEnabled`, E-Stop, watchdog, per-symbol feeds, AI status, LAN mode). |
-| `GET /api/v1/system/health` | P1 | `no-store` | Detailed watchdog diagnostics, SQLite quick check & audit chain status, ring buffer key counts. |
+| `GET /api/v1/system/health` | P1/P2 | `no-store` | Detailed watchdog diagnostics, SQLite quick check & audit chain status, ring buffer key counts, plus Phase 2 `candleCache` and `binanceThrottler` headroom diagnostics. |
 | `POST /api/v1/auth/pin` | P1/LAN | `no-store` | Rate-limited (`5 / 5 min`). Verifies Argon2id/scrypt PIN hash; sets `httpOnly; SameSite=Strict` cookie. |
 | `POST /api/v1/auth/logout` | P1/LAN | `no-store` | Clears LAN session cookie. |
 | `GET /api/v1/auth/session` | P1/LAN | `no-store` | Returns `{ authenticated, lanModeEnabled, bindingAddress }`. |
@@ -163,11 +163,11 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
-| `GET /api/v1/watchlist` | P1 | `no-store` | Returns watchlist symbols with provenance block, latest price, and 24h change. |
+| `GET /api/v1/watchlist` | P1/P2 | `no-store` | Returns watchlist symbols with provenance block, latest price, 24h change, and optional `readyTimeframes`. |
 | `PUT /api/v1/watchlist` | P1 | `no-store` | Updates watchlist symbols and order (audited). |
 | `GET /api/v1/market/candles` | P1 | `no-store` | Query: `symbol`, `tf`, `fromUtcMs`, `toUtcMs`, `limit <= 1000`. Returns UTC candles + provenance block. |
 | `GET /api/v1/snapshots/market` | P1 | `no-store` | Query: `symbol`, `tf`. Returns `{ snapshotVersion, seq, provenance, candles, overlays, activeSignal }` for `/ws` snapshot-then-delta resync. |
-| `GET /api/v1/market/providers` | P2 | `no-store` | Lists adapters (`id`, `provenance`, `feedState`, `configured`, capabilities). Zero secrets returned. |
+| `GET /api/v1/market/providers` | P2 | `no-store` | Lists adapters (`id`, `provenance`, `feedState`, `configured`, `lastBackfillUtcMs`, capabilities). Zero secrets returned. |
 
 ### 5.3 Deterministic Signals & AI Explanations
 

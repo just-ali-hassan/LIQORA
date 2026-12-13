@@ -144,12 +144,13 @@ describe('@liqora/contracts', () => {
     ).toBe(true);
   });
 
-  it('maps every error code to an HTTP status and exposes Phase 1 feature flags', () => {
+  it('maps every error code to an HTTP status and exposes Phase 2 feature flags', () => {
     for (const code of ErrorCodeSchema.options) {
       expect(ERROR_HTTP_STATUS[code]).toBeGreaterThanOrEqual(400);
     }
     expect(FEATURE_FLAGS.LIVE_CHART_MOCK.enabled).toBe(true);
-    expect(FEATURE_FLAGS.VERIFIED_MARKET_DATA.enabled).toBe(false);
+    expect(FEATURE_FLAGS.VERIFIED_MARKET_DATA.enabled).toBe(true);
+    expect(FEATURE_FLAGS.DETERMINISTIC_SMC_ENGINE.enabled).toBe(false);
     expect(FEATURE_FLAGS.APPROVAL_EXECUTION.plannedLabel).toBe('Planned — Phase 8');
     expect(DEFAULT_SETTINGS.risk_limits.minRiskRewardRatio).toBe(2.0);
   });

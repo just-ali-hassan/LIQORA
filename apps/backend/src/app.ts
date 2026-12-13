@@ -109,6 +109,11 @@ export async function createBackendApp(
     },
     onFeedHealthChange: (symbol, provenance) => {
       userOnFeedHealthChange?.(symbol, provenance);
+      eventBus.emit({
+        type: 'FeedHealthChanged',
+        source: provenance.source,
+        payload: { symbol, provenance },
+      });
       const feeds: Record<string, DataProvenance> = {};
       for (const sym of watchlistSymbols) {
         feeds[sym] = marketAdapter.getProvenance(sym);

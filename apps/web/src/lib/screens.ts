@@ -29,14 +29,14 @@ export const SCREENS: readonly ScreenDefinition[] = [
     label: 'Overview',
     mobileLabel: 'Overview',
     phase: 2,
-    activeInPhase1: false,
+    activeInPhase1: true,
     plannedBadge: FEATURE_FLAGS.VERIFIED_MARKET_DATA.plannedLabel,
     summary:
-      'Unified terminal overview covering risk budget status, feed and watchdog health cards, starter watchlist snapshot, and recent deterministic setups.',
+      'Unified terminal overview covering safety posture, feed and watchdog health cards, starter watchlist snapshot, and persistence diagnostics.',
     capabilities: [
       'Real-time Binance Public feed status alongside mock FX/Metals provenance',
-      'Watchdog diagnostics and SQLite audit chain integrity card',
-      'Recent setups and risk-exposure summary',
+      'Watchdog diagnostics and SQLite candle cache & audit chain integrity card',
+      'Throttler headroom and last backfill status',
     ],
     flag: FEATURE_FLAGS.VERIFIED_MARKET_DATA,
   },

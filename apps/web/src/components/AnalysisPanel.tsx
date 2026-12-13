@@ -1,5 +1,6 @@
-import { AlertTriangle, Bot, Layers, Minus, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, Layers, Minus, ShieldAlert } from 'lucide-react';
 import { FEATURE_FLAGS } from '@liqora/contracts';
+import { formatProvenanceLabel } from '../lib/provenance.js';
 import { formatTimestampInTimezone } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 
@@ -42,10 +43,15 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
               <span className="tabular-nums rounded border border-border-strong bg-bg-base px-1.5 py-0.5 text-[11px] font-semibold text-text-primary">
                 {activeTimeframe}
               </span>
-              {activeFeedProvenance.isMock && (
+              {activeFeedProvenance.isMock ? (
                 <span className="warn-striped-badge inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] font-bold">
                   <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
-                  <span>MOCK DATA</span>
+                  <span>{formatProvenanceLabel(activeFeedProvenance)}</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-sm border border-ok/40 bg-bg-base px-1.5 py-0.5 text-[10px] font-bold text-ok-text">
+                  <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
+                  <span>{formatProvenanceLabel(activeFeedProvenance)}</span>
                 </span>
               )}
             </div>
@@ -60,8 +66,14 @@ export function AnalysisPanel({ compact = false }: AnalysisPanelProps) {
             <span>SMC-ICT Baseline v1</span>
             <span className="tabular-nums">Analyzed at {analyzedAtLabel}</span>
           </div>
-          <div className="mt-1.5 text-[11px] font-medium text-warn-text">
-            MOCK DATA — sample values (Phase 1 placeholder)
+          <div
+            className={`mt-1.5 text-[11px] font-medium ${
+              activeFeedProvenance.isMock ? 'text-warn-text' : 'text-text-secondary'
+            }`}
+          >
+            {activeFeedProvenance.isMock
+              ? 'MOCK DATA — sample values (Phase 1 placeholder)'
+              : 'BINANCE PUBLIC feed active — SMC signals & AI rationale arrive in Phase 3/4'}
           </div>
         </section>
 

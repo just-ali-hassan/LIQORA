@@ -463,7 +463,7 @@ export function ChartCanvas({
               <span className="h-14 w-2 rounded-xs bg-bg-overlay" />
             </div>
             <span className="text-xs font-medium text-text-secondary">
-              Loading {symbol} ({tf}) mock candles...
+              Loading {symbol} ({tf}) candles...
             </span>
           </div>
         )}

@@ -10,6 +10,11 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
+import {
+  formatCompactProvenanceLabel,
+  formatMobileFeedLabel,
+  formatProvenanceLabel,
+} from '../lib/provenance.js';
 import { formatClockInTimezone } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 
@@ -41,8 +46,9 @@ export function SafetyStatusBar() {
   const mobileModeText = mode === 'SIGNAL' ? 'SIG' : mode === 'APPROVAL' ? 'APR' : 'TRB';
 
   const feedLabel = feedState;
-  const mobileFeedLabel =
-    feedState === 'HEALTHY' ? 'OK' : feedState === 'MARKET_CLOSED' ? 'CLOSED' : 'STALE';
+  const mobileFeedLabel = formatMobileFeedLabel(feedState);
+  const sourceLabel = formatProvenanceLabel(activeFeedProvenance);
+  const mobileSourceLabel = formatCompactProvenanceLabel(activeFeedProvenance);
 
   return (
     <header
@@ -97,14 +103,15 @@ export function SafetyStatusBar() {
               data-testid="status-source-badge"
             >
               <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>MOCK DATA</span>
+              <span>{sourceLabel}</span>
             </span>
           ) : (
             <span
-              className="inline-flex items-center gap-1 rounded-sm border border-border-strong bg-bg-elevated px-2 py-0.5 font-medium text-text-primary"
+              className="inline-flex items-center gap-1 rounded-sm border border-ok/40 bg-bg-elevated px-2 py-0.5 font-semibold tracking-wide text-ok-text"
               data-testid="status-source-badge"
             >
-              <span>{activeFeedProvenance.source.toUpperCase()}</span>
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{sourceLabel}</span>
             </span>
           )}
 
@@ -227,9 +234,21 @@ export function SafetyStatusBar() {
             {mobileFeedLabel}
             <span className="sr-only"> ({feedState})</span>
           </span>
-          {isMock && (
-            <span className="warn-striped-badge shrink-0 rounded-sm px-1.5 py-0.5 font-bold">
-              MOCK<span className="sr-only"> DATA</span>
+          {isMock ? (
+            <span
+              className="warn-striped-badge shrink-0 rounded-sm px-1.5 py-0.5 font-bold"
+              data-testid="mobile-status-source-badge"
+            >
+              {mobileSourceLabel}
+              <span className="sr-only"> DATA</span>
+            </span>
+          ) : (
+            <span
+              className="shrink-0 rounded-sm border border-ok/40 bg-bg-elevated px-1.5 py-0.5 font-semibold text-ok-text"
+              data-testid="mobile-status-source-badge"
+            >
+              {mobileSourceLabel}
+              <span className="sr-only"> PUBLIC</span>
             </span>
           )}
           <span className="shrink-0 rounded-sm border border-border-subtle bg-bg-elevated px-1.5 py-0.5 text-text-secondary">
@@ -322,8 +341,8 @@ export function SafetyStatusBar() {
               </div>
               <div className="rounded-md border border-border-subtle bg-bg-elevated p-2.5">
                 <dt className="text-text-secondary">Data Provenance</dt>
-                <dd className="mt-1 font-semibold text-warn-text">
-                  {isMock ? 'MOCK DATA' : activeFeedProvenance.source}
+                <dd className={`mt-1 font-semibold ${isMock ? 'text-warn-text' : 'text-ok-text'}`}>
+                  {sourceLabel}
                 </dd>
               </div>
               <div className="rounded-md border border-border-subtle bg-bg-elevated p-2.5">

@@ -36,4 +36,12 @@ export {
   type BinanceWebSocketLike,
   type ClockDriftCheckResult,
 } from './binance-adapter.js';
+export {
+  FeedHealthMonitor,
+  type FeedHealthMonitorOptions,
+  type FeedHealthSnapshot,
+  type FeedHealthTransition,
+  type FeedStaleReason,
+  type RegisterFeedSymbolOptions,
+} from './feed-health-monitor.js';
 export { HybridMarketDataRouter, type HybridMarketDataRouterOptions } from './router.js';

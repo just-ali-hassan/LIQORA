@@ -67,6 +67,7 @@ export const WatchlistItemSchema = z.object({
   lastPrice: DecimalStringSchema,
   change24hPct: z.number(),
   provenance: DataProvenanceSchema,
+  readyTimeframes: z.array(TimeframeSchema).optional(),
 });
 export type WatchlistItem = z.infer<typeof WatchlistItemSchema>;
 
@@ -151,6 +152,7 @@ export const MarketProviderInfoSchema = z.object({
   feedState: FeedStateSchema,
   configured: z.boolean(),
   symbols: z.array(z.string().min(1)),
+  lastBackfillUtcMs: UtcMsSchema.nullable().optional(),
   capabilities: z.object({
     supportedTimeframes: z.array(TimeframeSchema),
     supportsLiveStream: z.boolean(),

@@ -3,10 +3,10 @@ import {
   type Candle,
   type Clock,
   type DataProvenance,
-  type FeedState,
   type Instrument,
   type Timeframe,
 } from '@liqora/contracts';
+import { FeedHealthMonitor, type FeedHealthSnapshot } from './feed-health-monitor.js';
 import {
   BINANCE_SUPPORTED_SYMBOLS,
   BinanceExchangeInfoResponseSchema,
@@ -98,12 +98,6 @@ interface CandleSubscriber {
   readonly callback: (candle: Candle, provenance: DataProvenance) => void;
 }
 
-interface SymbolHealthState {
-  feedState: FeedState;
-  lastActivityUtcMs: number;
-  asOfUtcMs: number;
-}
-
 interface CachedQuote {
   lastPrice: string;
   change24hPct: number;
@@ -185,7 +179,7 @@ export class BinancePublicAdapter implements MarketDataAdapter {
   readonly #onFeedHealthChange: ((symbol: string, provenance: DataProvenance) => void) | undefined;
 
   readonly #subscribers = new Set<CandleSubscriber>();
-  readonly #symbolHealth = new Map<string, SymbolHealthState>();
+  readonly #healthMonitor: FeedHealthMonitor;
   readonly #lastClosedOpenTime = new Map<string, number>();
   readonly #latestQuotes = new Map<string, CachedQuote>();
   readonly #backfillLocks = new Map<string, Promise<void>>();
@@ -196,10 +190,12 @@ export class BinancePublicAdapter implements MarketDataAdapter {
   #rotationPromise: Promise<void> | null = null;
   #proactiveTimer: unknown = null;
   #reconnectTimer: unknown = null;
+  #healthCheckTimer: unknown = null;
   #reconnectAttempt = 0;
   #rotationCount = 0;
   #connected = false;
   #lastHeartbeatUtc = 0;
+  #lastBackfillUtcMs: number | null = null;
   #closed = false;
 
   constructor(options: BinancePublicAdapterOptions = {}) {
@@ -230,12 +226,25 @@ export class BinancePublicAdapter implements MarketDataAdapter {
     this.#onClosedCandle = options.onClosedCandle;
     this.#onFeedHealthChange = options.onFeedHealthChange;
 
+    this.#healthMonitor = new FeedHealthMonitor({
+      clock: this.#clock,
+      staleSilenceThresholdMs: this.#staleSilenceThresholdMs,
+      staleCandleBoundaryGraceMs: this.#staleCandleBoundaryGraceMs,
+      onTransition: (transition) => {
+        this.#onFeedHealthChange?.(transition.symbol, transition.provenance);
+      },
+    });
+
     for (const symbol of this.#symbols) {
       // Fail-closed boot state (`ARCHITECTURE.md §7`)
-      this.#symbolHealth.set(symbol, {
-        feedState: 'STALE',
-        lastActivityUtcMs: 0,
-        asOfUtcMs: 0,
+      this.#healthMonitor.registerSymbol(symbol, {
+        source: SOURCE_ID,
+        isMock: false,
+        calendar: this.getSessionCalendar(symbol),
+        initialState: 'STALE',
+        connected: false,
+        backfillVerified: false,
+        watchedTimeframes: ['15m'],
       });
     }
   }
@@ -250,6 +259,14 @@ export class BinancePublicAdapter implements MarketDataAdapter {
 
   getRateLimitState(): RateLimitState {
     return this.#throttler.getState();
+  }
+
+  getLastBackfillUtcMs(): number | null {
+    return this.#lastBackfillUtcMs;
+  }
+
+  getFeedHealthSnapshot(symbol: string): FeedHealthSnapshot | null {
+    return this.#healthMonitor.getSnapshot(symbol);
   }
 
   flushThrottler(): void {
@@ -273,14 +290,7 @@ export class BinancePublicAdapter implements MarketDataAdapter {
 
   getProvenance(symbol: string): DataProvenance {
     const normalized = symbol.toUpperCase();
-    this.#evaluateSymbolHealth(normalized);
-    const state = this.#symbolHealth.get(normalized);
-    return {
-      source: SOURCE_ID,
-      isMock: false,
-      feedState: state?.feedState ?? 'STALE',
-      asOfUtcMs: state?.asOfUtcMs ?? 0,
-    };
+    return this.#healthMonitor.evaluateSymbol(normalized);
   }
 
   getTransportHealth(): TransportHealth {
@@ -336,6 +346,10 @@ export class BinancePublicAdapter implements MarketDataAdapter {
 
     const subscriber: CandleSubscriber = { symbol: normalized, tf, callback: onCandle };
     this.#subscribers.add(subscriber);
+    this.#healthMonitor.setWatchedTimeframes(
+      normalized,
+      this.#activeTimeframesForSymbol(normalized),
+    );
 
     if (this.#autoConnect && !this.#closed && !this.#activeWs && !this.#connectPromise) {
       await this.connect();
@@ -345,6 +359,10 @@ export class BinancePublicAdapter implements MarketDataAdapter {
 
     return () => {
       this.#subscribers.delete(subscriber);
+      this.#healthMonitor.setWatchedTimeframes(
+        normalized,
+        this.#activeTimeframesForSymbol(normalized),
+      );
     };
   }
 
@@ -468,7 +486,7 @@ export class BinancePublicAdapter implements MarketDataAdapter {
     }
 
     for (const symbol of this.#symbols) {
-      this.#setSymbolHealth(symbol, 'STALE');
+      this.#healthMonitor.markStale(symbol, 'stream_disconnected');
     }
     this.#subscribers.clear();
   }
@@ -498,27 +516,24 @@ export class BinancePublicAdapter implements MarketDataAdapter {
     this.#connected = true;
     this.#reconnectAttempt = 0;
     this.#lastHeartbeatUtc = this.#clock.nowUtcMs();
-    for (const symbol of this.#symbols) {
-      const state = this.#symbolHealth.get(symbol);
-      if (state) {
-        state.lastActivityUtcMs = this.#lastHeartbeatUtc;
-      }
-    }
+    this.#healthMonitor.setConnected('ALL', true, this.#lastHeartbeatUtc);
 
     this.#scheduleProactiveTimer();
 
     if (this.#initialBackfillOnConnect) {
       const ok = await this.#backfillAllSymbols('critical');
       if (ok && this.#connected && !this.#closed) {
-        for (const symbol of this.#symbols) {
-          this.#setSymbolHealth(symbol, 'HEALTHY');
-        }
+        const now = this.#clock.nowUtcMs();
+        this.#lastBackfillUtcMs = now;
+        this.#healthMonitor.recordBackfillVerified('ALL', now);
       }
     } else {
-      for (const symbol of this.#symbols) {
-        this.#setSymbolHealth(symbol, 'HEALTHY');
-      }
+      const now = this.#clock.nowUtcMs();
+      this.#lastBackfillUtcMs = now;
+      this.#healthMonitor.recordBackfillVerified('ALL', now);
     }
+
+    this.#scheduleHealthTimer();
   }
 
   async #performProactiveRotation(): Promise<void> {
@@ -528,16 +543,12 @@ export class BinancePublicAdapter implements MarketDataAdapter {
     this.#rotationCount += 1;
     const nowUtcMs = this.#clock.nowUtcMs();
     this.#lastHeartbeatUtc = nowUtcMs;
-    for (const symbol of this.#symbols) {
-      const state = this.#symbolHealth.get(symbol);
-      if (state) {
-        state.lastActivityUtcMs = nowUtcMs;
-      }
-    }
+    this.#healthMonitor.recordHeartbeat('ALL', nowUtcMs);
 
     // Attach replacement socket before closing legacy so stream stays continuous
     this.#attachActiveSocket(nextWs);
     this.#connected = true;
+    this.#healthMonitor.setConnected('ALL', true, nowUtcMs);
 
     // Backfill handoff window across [lastClosedOpenTime - 1 bar, nowUtcMs] with critical priority
     const gapFree = await this.#backfillHandoffWindow();
@@ -548,12 +559,13 @@ export class BinancePublicAdapter implements MarketDataAdapter {
     }
 
     if (gapFree) {
-      for (const symbol of this.#symbols) {
-        this.#setSymbolHealth(symbol, 'HEALTHY');
-      }
+      const finishedAt = this.#clock.nowUtcMs();
+      this.#lastBackfillUtcMs = finishedAt;
+      this.#healthMonitor.recordBackfillVerified('ALL', finishedAt);
     }
 
     this.#scheduleProactiveTimer();
+    this.#scheduleHealthTimer();
   }
 
   #openSocket(url: string): Promise<BinanceWebSocketLike> {
@@ -620,9 +632,8 @@ export class BinancePublicAdapter implements MarketDataAdapter {
         this.#activeWs = null;
         this.#connected = false;
         this.#clearProactiveTimer();
-        for (const symbol of this.#symbols) {
-          this.#setSymbolHealth(symbol, 'STALE');
-        }
+        this.#clearHealthTimer();
+        this.#healthMonitor.setConnected('ALL', false);
         this.#scheduleUnexpectedReconnect();
       }
     });
@@ -632,9 +643,7 @@ export class BinancePublicAdapter implements MarketDataAdapter {
         return;
       }
       if (this.#activeWs === ws) {
-        for (const symbol of this.#symbols) {
-          this.#setSymbolHealth(symbol, 'STALE');
-        }
+        this.#healthMonitor.markStale('ALL', 'stream_disconnected');
       }
     });
   }
@@ -661,11 +670,6 @@ export class BinancePublicAdapter implements MarketDataAdapter {
 
     const nowUtcMs = this.#clock.nowUtcMs();
     this.#lastHeartbeatUtc = nowUtcMs;
-    const state = this.#symbolHealth.get(symbol);
-    if (state) {
-      state.lastActivityUtcMs = nowUtcMs;
-      state.asOfUtcMs = Math.max(state.asOfUtcMs, nowUtcMs);
-    }
 
     const key = `${symbol}:${tf}`;
     const stepMs = timeframeDurationMs(tf);
@@ -674,41 +678,47 @@ export class BinancePublicAdapter implements MarketDataAdapter {
     if (candle.isClosed) {
       // Deduplicate already-processed closed bars (e.g. overlap during 23h handoff)
       if (prevClosedOpen !== undefined && candle.openTimeUtcMs <= prevClosedOpen) {
+        this.#healthMonitor.recordHeartbeat(symbol, nowUtcMs);
+        this.#scheduleHealthTimer();
         return;
       }
 
       // Detect missing closed candle gap
       if (prevClosedOpen !== undefined && candle.openTimeUtcMs > prevClosedOpen + stepMs) {
-        this.#setSymbolHealth(symbol, 'STALE');
+        this.#healthMonitor.markStale(symbol, 'missing_candle_interval', nowUtcMs);
         const gapFrom = prevClosedOpen + stepMs;
         const gapTo = candle.openTimeUtcMs - stepMs;
         const recovered = await this.#recoverGap(symbol, tf, gapFrom, gapTo);
         if (!recovered) {
-          // Still emit incoming closed bar after updating pointer or leave STALE?
-          // Keep STALE if gap couldn't be backfilled cleanly
           this.#emitCandleToListeners(symbol, tf, candle);
           this.#lastClosedOpenTime.set(key, candle.openTimeUtcMs);
+          this.#healthMonitor.recordClosedCandlePointer(symbol, tf, candle.openTimeUtcMs);
           return;
         }
+        const recoveredAt = this.#clock.nowUtcMs();
+        this.#lastBackfillUtcMs = recoveredAt;
+        this.#healthMonitor.recordBackfillVerified(symbol, recoveredAt);
       }
 
       this.#lastClosedOpenTime.set(key, candle.openTimeUtcMs);
+      this.#healthMonitor.recordTick(symbol, tf, candle, nowUtcMs);
       this.#updateLatestQuoteFromCandle(symbol, tf, candle);
       this.#emitCandleToListeners(symbol, tf, candle);
-
-      if (this.#connected && !this.#closed) {
-        this.#setSymbolHealth(symbol, 'HEALTHY');
-      }
+      this.#scheduleHealthTimer();
       return;
     }
 
     // Forming bar update: emit only if not behind latest closed bar
     if (prevClosedOpen !== undefined && candle.openTimeUtcMs <= prevClosedOpen) {
+      this.#healthMonitor.recordHeartbeat(symbol, nowUtcMs);
+      this.#scheduleHealthTimer();
       return;
     }
 
+    this.#healthMonitor.recordTick(symbol, tf, candle, nowUtcMs);
     this.#updateLatestQuoteFromCandle(symbol, tf, candle);
     this.#emitCandleToListeners(symbol, tf, candle);
+    this.#scheduleHealthTimer();
   }
 
   async #recoverGap(
@@ -744,6 +754,7 @@ export class BinancePublicAdapter implements MarketDataAdapter {
           const prevClosed = this.#lastClosedOpenTime.get(key);
           if (prevClosed === undefined || bar.openTimeUtcMs > prevClosed) {
             this.#lastClosedOpenTime.set(key, bar.openTimeUtcMs);
+            this.#healthMonitor.recordClosedCandlePointer(symbol, tf, bar.openTimeUtcMs);
             this.#updateLatestQuoteFromCandle(symbol, tf, bar);
             this.#emitCandleToListeners(symbol, tf, bar);
           }
@@ -797,13 +808,14 @@ export class BinancePublicAdapter implements MarketDataAdapter {
             const currentLast = this.#lastClosedOpenTime.get(key);
             if (currentLast === undefined || bar.openTimeUtcMs > currentLast) {
               this.#lastClosedOpenTime.set(key, bar.openTimeUtcMs);
+              this.#healthMonitor.recordClosedCandlePointer(symbol, tf, bar.openTimeUtcMs);
               this.#updateLatestQuoteFromCandle(symbol, tf, bar);
               this.#emitCandleToListeners(symbol, tf, bar);
             }
           }
         } catch {
           allGapFree = false;
-          this.#setSymbolHealth(symbol, 'STALE');
+          this.#healthMonitor.markStale(symbol, 'backfill_failed');
         }
       }
     }
@@ -837,22 +849,28 @@ export class BinancePublicAdapter implements MarketDataAdapter {
             priority,
           );
           const closedBars = bars.filter((c) => c.isClosed);
-          if (!this.#verifyContinuity(closedBars, tf)) {
+          if (
+            !this.#verifyContinuity(closedBars, tf) ||
+            (lastClosed !== undefined &&
+              closedBars.length > 0 &&
+              closedBars[0]!.openTimeUtcMs > lastClosed + stepMs)
+          ) {
             allOk = false;
-            this.#setSymbolHealth(symbol, 'STALE');
+            this.#healthMonitor.markStale(symbol, 'missing_candle_interval');
             continue;
           }
           for (const bar of closedBars) {
             const currentLast = this.#lastClosedOpenTime.get(key);
             if (currentLast === undefined || bar.openTimeUtcMs > currentLast) {
               this.#lastClosedOpenTime.set(key, bar.openTimeUtcMs);
+              this.#healthMonitor.recordClosedCandlePointer(symbol, tf, bar.openTimeUtcMs);
               this.#updateLatestQuoteFromCandle(symbol, tf, bar);
               this.#emitCandleToListeners(symbol, tf, bar);
             }
           }
         } catch {
           allOk = false;
-          this.#setSymbolHealth(symbol, 'STALE');
+          this.#healthMonitor.markStale(symbol, 'backfill_failed');
         }
       }
     }
@@ -939,9 +957,7 @@ export class BinancePublicAdapter implements MarketDataAdapter {
           if (response.status === 418) {
             const state = this.#throttler.getState();
             if (state.consecutive418Count >= 2) {
-              for (const sym of this.#symbols) {
-                this.#setSymbolHealth(sym, 'STALE');
-              }
+              this.#healthMonitor.markStale('ALL', 'rate_limited_ban');
             }
             throw new Error(`Binance REST returned HTTP 418 IP ban/throttle.`);
           }
@@ -1014,57 +1030,27 @@ export class BinancePublicAdapter implements MarketDataAdapter {
     });
   }
 
-  #evaluateSymbolHealth(symbol: string): void {
-    const state = this.#symbolHealth.get(symbol);
-    if (!state) {
+  #scheduleHealthTimer(): void {
+    this.#clearHealthTimer();
+    if (this.#closed || !this.#connected) {
       return;
     }
-    if (!this.#connected || this.#closed) {
-      this.#setSymbolHealth(symbol, 'STALE');
+    const deadlineUtcMs = this.#healthMonitor.getNextDeadlineUtcMs();
+    if (deadlineUtcMs === null) {
       return;
     }
-
-    const nowUtcMs = this.#clock.nowUtcMs();
-    if (
-      state.lastActivityUtcMs > 0 &&
-      nowUtcMs - state.lastActivityUtcMs > this.#staleSilenceThresholdMs
-    ) {
-      this.#setSymbolHealth(symbol, 'STALE');
-      return;
-    }
-
-    // Check 5s missed closed candle boundary on subscribed timeframes
-    for (const sub of this.#subscribers) {
-      if (sub.symbol !== symbol) {
-        continue;
-      }
-      const key = `${symbol}:${sub.tf}`;
-      const lastClosedOpen = this.#lastClosedOpenTime.get(key);
-      if (lastClosedOpen !== undefined) {
-        const stepMs = timeframeDurationMs(sub.tf);
-        const nextExpectedClose = lastClosedOpen + 2 * stepMs;
-        if (nowUtcMs > nextExpectedClose + this.#staleCandleBoundaryGraceMs) {
-          this.#setSymbolHealth(symbol, 'STALE');
-          return;
-        }
-      }
-    }
+    const delayMs = Math.max(100, deadlineUtcMs - this.#clock.nowUtcMs());
+    this.#healthCheckTimer = this.#scheduler.setTimeout(() => {
+      this.#healthCheckTimer = null;
+      this.evaluateHealth();
+      this.#scheduleHealthTimer();
+    }, delayMs);
   }
 
-  #setSymbolHealth(symbol: string, nextState: FeedState): void {
-    const current = this.#symbolHealth.get(symbol);
-    if (!current) {
-      return;
-    }
-    const changed = current.feedState !== nextState;
-    current.feedState = nextState;
-    if (changed && this.#onFeedHealthChange) {
-      this.#onFeedHealthChange(symbol, {
-        source: SOURCE_ID,
-        isMock: false,
-        feedState: nextState,
-        asOfUtcMs: current.asOfUtcMs,
-      });
+  #clearHealthTimer(): void {
+    if (this.#healthCheckTimer !== null) {
+      this.#scheduler.clearTimeout(this.#healthCheckTimer);
+      this.#healthCheckTimer = null;
     }
   }
 
@@ -1108,6 +1094,7 @@ export class BinancePublicAdapter implements MarketDataAdapter {
 
   #clearTimers(): void {
     this.#clearProactiveTimer();
+    this.#clearHealthTimer();
     if (this.#reconnectTimer !== null) {
       this.#scheduler.clearTimeout(this.#reconnectTimer);
       this.#reconnectTimer = null;

@@ -72,6 +72,10 @@ export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDeps
       quickCheck !== 'ok' || !auditVerify.valid ? 'CRITICAL' : hasStale ? 'DEGRADED' : 'OK';
 
     const uptimeSec = Math.max(0, Math.floor((deps.clock.nowUtcMs() - deps.startedAtUtcMs) / 1000));
+    const cacheSummary = deps.storage.repos.candles.getCacheSummary('binance-public');
+    const binance = deps.marketAdapter.binanceAdapter;
+    const rateState = binance?.getRateLimitState();
+    const transport = binance?.getTransportHealth();
 
     const payload = SystemHealthSchema.parse({
       status,
@@ -81,6 +85,23 @@ export function registerSystemRoutes(app: FastifyInstance, deps: SystemRouteDeps
       auditLastSeq: auditVerify.lastSeq,
       ringBufferKeys: deps.ringBuffer.keyCount,
       uptimeSec,
+      candleCache: {
+        totalVerifiedCandles: cacheSummary.totalVerifiedCandles,
+        lastIngestedUtcMs: cacheSummary.lastIngestedUtcMs,
+        bySymbol: cacheSummary.bySymbol,
+      },
+      binanceThrottler: {
+        enabled: deps.config.binancePublicEnabled,
+        connected: deps.config.binancePublicEnabled ? (transport?.connected ?? false) : false,
+        usedWeight1m: rateState?.usedWeight1m ?? 0,
+        weightLimit1m: rateState?.weightLimit1m ?? 6000,
+        utilizationPct: rateState?.utilizationPct ?? 0,
+        headroomPct: Number((100 - (rateState?.utilizationPct ?? 0)).toFixed(2)),
+        backgroundPaused: rateState?.backgroundPaused ?? false,
+        retryAfterUntilUtcMs: rateState?.retryAfterUntilUtcMs ?? null,
+        queuedBackgroundCount: rateState?.queuedBackgroundCount ?? 0,
+        lastBackfillUtcMs: binance?.getLastBackfillUtcMs() ?? null,
+      },
     });
 
     return sendSuccess(request, reply, deps.clock, payload);

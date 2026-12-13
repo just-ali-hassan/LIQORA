@@ -2,6 +2,7 @@ import { BottomTabBar } from './components/BottomTabBar.js';
 import { ChartWorkspaceSlot } from './components/ChartWorkspaceSlot.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { NavRail } from './components/NavRail.js';
+import { OverviewScreen } from './components/OverviewScreen.js';
 import { PlaceholderScreen } from './components/PlaceholderScreen.js';
 import { SafetyStatusBar } from './components/SafetyStatusBar.js';
 import { SettingsScreen } from './components/SettingsScreen.js';
@@ -28,7 +29,9 @@ function AppShell() {
         <NavRail />
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {activeScreen === 'chart' ? (
+          {activeScreen === 'overview' ? (
+            <OverviewScreen />
+          ) : activeScreen === 'chart' ? (
             <ChartWorkspaceSlot />
           ) : activeScreen === 'settings' ? (
             <SettingsScreen />

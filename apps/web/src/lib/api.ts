@@ -1,19 +1,23 @@
 import {
   ApiErrorResponseSchema,
   MarketCandlesResponseSchema,
+  MarketProviderInfoSchema,
   MarketSnapshotSchema,
   SafetyStateResponseSchema,
   SettingRecordSchema,
   SettingsBundleResponseSchema,
+  SystemHealthSchema,
   SystemStatusSchema,
   WatchlistItemSchema,
   apiSuccessSchema,
   z,
   type MarketCandlesResponse,
+  type MarketProviderInfo,
   type MarketSnapshot,
   type SafetyStateResponse,
   type SettingRecord,
   type SettingsBundleResponse,
+  type SystemHealth,
   type SystemStatus,
   type Timeframe,
   type UiSettings,
@@ -72,6 +76,14 @@ async function requestJson<TData>(
 
 export function fetchSystemStatus(): Promise<SystemStatus> {
   return requestJson('/api/v1/system/status', SystemStatusSchema);
+}
+
+export function fetchSystemHealth(): Promise<SystemHealth> {
+  return requestJson('/api/v1/system/health', SystemHealthSchema);
+}
+
+export function fetchMarketProviders(): Promise<MarketProviderInfo[]> {
+  return requestJson('/api/v1/market/providers', z.array(MarketProviderInfoSchema));
 }
 
 export function fetchSafetyState(): Promise<SafetyStateResponse> {

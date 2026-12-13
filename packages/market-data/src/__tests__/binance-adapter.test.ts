@@ -659,4 +659,80 @@ describe('@liqora/market-data BinancePublicAdapter', () => {
 
     await adapter.close();
   });
+
+  it('emits onFeedHealthChange for heartbeat timeout -> auto-recovery and WS disconnect -> reconnect backfill', async () => {
+    const t0 = baseOpenUtcMs;
+    const t1 = t0 + step15m;
+    const clock = new VirtualClock(t1 + 1_000);
+    const scheduler = new VirtualScheduler(clock);
+    const sockets: FakeWebSocket[] = [];
+    const transitions: Array<{ symbol: string; feedState: string }> = [];
+
+    const fetchFn = async (): Promise<Response> =>
+      new Response(
+        JSON.stringify([makeRestTuple(t0, '15m', '94000.00', '94100.00', '93950.00', '94050.00')]),
+        { status: 200, headers: { 'x-mbx-used-weight-1m': '10' } },
+      );
+
+    const wsFactory = (url: string): BinanceWebSocketLike => {
+      const ws = new FakeWebSocket(url);
+      sockets.push(ws);
+      queueMicrotask(() => ws.emitOpen());
+      return ws;
+    };
+
+    const adapter = new BinancePublicAdapter({
+      symbols: ['BTCUSDT'],
+      streamTimeframes: ['15m'],
+      clock,
+      scheduler,
+      fetchFn,
+      wsFactory,
+      staleSilenceThresholdMs: 15_000,
+      staleCandleBoundaryGraceMs: 5_000,
+      onFeedHealthChange: (symbol, prov) => {
+        transitions.push({ symbol, feedState: prov.feedState });
+      },
+    });
+
+    await adapter.subscribeCandles('BTCUSDT', '15m', () => {});
+    expect(adapter.getProvenance('BTCUSDT').feedState).toBe('HEALTHY');
+    expect(adapter.getLastBackfillUtcMs()).toBe(clock.nowUtcMs());
+
+    // Advance virtual scheduler past 15s silence deadline -> automatic STALE transition event
+    await scheduler.advanceAndFlush(15_100);
+    expect(adapter.getProvenance('BTCUSDT').feedState).toBe('STALE');
+    expect(transitions.at(-1)).toEqual({ symbol: 'BTCUSDT', feedState: 'STALE' });
+
+    // Fresh forming tick arrives -> auto-recovers back to HEALTHY
+    sockets[0]?.emitMessage(
+      makeWsKlineFrame({
+        symbol: 'BTCUSDT',
+        interval: '15m',
+        openTimeUtcMs: t1,
+        closeTimeUtcMs: t1 + step15m - 1,
+        open: '94050.00',
+        high: '94120.00',
+        low: '94020.00',
+        close: '94100.00',
+        isClosed: false,
+        eventTimeUtcMs: clock.nowUtcMs(),
+      }),
+    );
+    await flushMicrotasks();
+    expect(adapter.getProvenance('BTCUSDT').feedState).toBe('HEALTHY');
+    expect(transitions.at(-1)).toEqual({ symbol: 'BTCUSDT', feedState: 'HEALTHY' });
+
+    // Unexpected WS disconnect -> trips STALE; exponential reconnect + backfill -> recovers HEALTHY
+    sockets[0]?.emitUnexpectedClose();
+    await flushMicrotasks();
+    expect(adapter.getProvenance('BTCUSDT').feedState).toBe('STALE');
+
+    await scheduler.advanceAndFlush(1_000);
+    await flushMicrotasks();
+    expect(sockets).toHaveLength(2);
+    expect(adapter.getProvenance('BTCUSDT').feedState).toBe('HEALTHY');
+
+    await adapter.close();
+  });
 });

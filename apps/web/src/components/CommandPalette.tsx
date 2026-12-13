@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Command, Eye, Keyboard, Moon, ShieldAlert, Sun, X } from 'lucide-react';
+import { formatCompactProvenanceLabel } from '../lib/provenance.js';
 import { SCREENS } from '../lib/screens.js';
 import { TIMEZONE_OPTIONS } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
@@ -54,18 +55,22 @@ export function CommandPalette() {
         ? watchlist.map((w) => w.symbol)
         : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUUSD', 'EURUSD', 'NAS100'];
 
-    const symbolActions: PaletteAction[] = symbolList.map((symbol) => ({
-      id: `sym-${symbol}`,
-      group: 'Symbols',
-      label: `Switch Symbol: ${symbol}`,
-      keywords: `symbol chart ${symbol}`,
-      badge: activeSymbol === symbol ? 'Active' : 'MOCK',
-      run: () => {
-        setActiveSymbol(symbol);
-        setScreen('chart');
-        setCommandPaletteOpen(false);
-      },
-    }));
+    const symbolActions: PaletteAction[] = symbolList.map((symbol) => {
+      const prov = watchlist.find((w) => w.symbol === symbol)?.provenance;
+      const sourceBadge = prov ? formatCompactProvenanceLabel(prov) : 'MOCK';
+      return {
+        id: `sym-${symbol}`,
+        group: 'Symbols',
+        label: `Switch Symbol: ${symbol}`,
+        keywords: `symbol chart ${symbol} ${sourceBadge}`,
+        badge: activeSymbol === symbol ? 'Active' : sourceBadge,
+        run: () => {
+          setActiveSymbol(symbol);
+          setScreen('chart');
+          setCommandPaletteOpen(false);
+        },
+      };
+    });
 
     const tfActions: PaletteAction[] = (['15m', '1h', '4h', '1D'] as const).map((tf) => ({
       id: `tf-${tf}`,

@@ -45,6 +45,8 @@ export function registerMarketRoutes(app: FastifyInstance, deps: MarketRouteDeps
   typedApp.get('/api/v1/watchlist', async (request, reply) => {
     const instruments = deps.storage.repos.instruments.list();
     const bySymbol = new Map(instruments.map((inst) => [inst.symbol, inst]));
+    const cacheSummary = deps.storage.repos.candles.getCacheSummary('binance-public');
+    const allTfs = ['15m', '1h', '4h', '1D'] as const;
 
     const items = deps.getWatchlistSymbols().map((symbol) => {
       const inst = bySymbol.get(symbol);
@@ -53,12 +55,22 @@ export function registerMarketRoutes(app: FastifyInstance, deps: MarketRouteDeps
           ? STARTER_SYMBOL_SPECS[symbol as StarterWatchlistSymbol]
           : undefined;
       const quote = deps.marketAdapter.getLatestQuote(symbol);
+      const providerId = deps.marketAdapter.resolveProviderId(symbol);
+      const readyTimeframes =
+        providerId === 'mock-seeded'
+          ? [...allTfs]
+          : allTfs.filter(
+              (tf) =>
+                deps.ringBuffer.get(providerId, symbol, tf).length > 0 ||
+                (cacheSummary.readyTimeframesBySymbol[symbol]?.includes(tf) ?? false),
+            );
       return WatchlistItemSchema.parse({
         symbol,
         assetClass: inst?.assetClass ?? spec?.assetClass ?? 'CRYPTO',
         lastPrice: quote.lastPrice,
         change24hPct: quote.change24hPct,
         provenance: quote.provenance,
+        readyTimeframes,
       });
     });
 

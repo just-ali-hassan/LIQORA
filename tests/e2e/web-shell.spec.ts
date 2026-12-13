@@ -84,9 +84,11 @@ test.describe('LIQORA Slice 1C Web Shell E2E & WCAG 2.2 AA', () => {
       await page.getByTestId('disarm-submit-btn').click();
       await expect(page.getByTestId('estop-banner')).toHaveCount(0);
 
-      // Test Planned — Phase X placeholder screen
+      // Test active Overview screen & Planned — Phase X placeholder screen
       await page.getByTestId('nav-rail-overview').click();
-      await expect(page.getByTestId('planned-badge-overview')).toHaveText(/Planned — Phase 2/);
+      await expect(page.getByTestId('overview-screen')).toBeVisible();
+      await page.getByTestId('nav-rail-signals').click();
+      await expect(page.getByTestId('planned-badge-signals')).toHaveText(/Planned — Phase 3/);
       await page.getByTestId('back-to-chart-btn').click();
       await expect(page.getByTestId('chart-workspace-slot')).toBeVisible();
 

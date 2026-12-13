@@ -267,6 +267,52 @@ describe('apps/backend Phase 2A Hybrid BinancePublicAdapter integration', () => 
           .data.providers.binancePublic.configured,
       ).toBe(true);
 
+      // 2b. /api/v1/system/health exposes candleCache & Binance throttler headroom diagnostics
+      const healthRes = await handle.app.inject({
+        method: 'GET',
+        url: '/api/v1/system/health',
+        headers: { host: `127.0.0.1:${port}` },
+      });
+      expect(healthRes.statusCode).toBe(200);
+      const healthBody = healthRes.json() as {
+        data: {
+          candleCache: { totalVerifiedCandles: number; bySymbol: Record<string, number> };
+          binanceThrottler: {
+            enabled: boolean;
+            connected: boolean;
+            headroomPct: number;
+            lastBackfillUtcMs: number | null;
+          };
+        };
+      };
+      expect(healthBody.data.candleCache.totalVerifiedCandles).toBeGreaterThanOrEqual(3);
+      expect(healthBody.data.candleCache.bySymbol['BTCUSDT']).toBeGreaterThanOrEqual(3);
+      expect(healthBody.data.binanceThrottler.enabled).toBe(true);
+      expect(healthBody.data.binanceThrottler.connected).toBe(true);
+      expect(healthBody.data.binanceThrottler.headroomPct).toBeGreaterThan(90);
+      expect(healthBody.data.binanceThrottler.lastBackfillUtcMs).toBe(clock.nowUtcMs());
+
+      // 2c. /api/v1/watchlist exposes mixed provenance + readyTimeframes
+      const watchlistRes = await handle.app.inject({
+        method: 'GET',
+        url: '/api/v1/watchlist',
+        headers: { host: `127.0.0.1:${port}` },
+      });
+      expect(watchlistRes.statusCode).toBe(200);
+      const watchlistBody = watchlistRes.json() as {
+        data: Array<{
+          symbol: string;
+          readyTimeframes?: string[];
+          provenance: { isMock: boolean };
+        }>;
+      };
+      const btcWl = watchlistBody.data.find((w) => w.symbol === 'BTCUSDT');
+      const xauWl = watchlistBody.data.find((w) => w.symbol === 'XAUUSD');
+      expect(btcWl?.provenance.isMock).toBe(false);
+      expect(btcWl?.readyTimeframes).toContain('15m');
+      expect(xauWl?.provenance.isMock).toBe(true);
+      expect(xauWl?.readyTimeframes).toEqual(['15m', '1h', '4h', '1D']);
+
       // 3. Closed candles persisted in SQLite `candles` for BTCUSDT, never for XAUUSD
       expect(handle.storage.repos.candles.countCandles('binance-public', 'BTCUSDT', '15m')).toBe(3);
       expect(handle.storage.repos.candles.countCandles('binance-public', 'XAUUSD', '15m')).toBe(0);
@@ -407,6 +453,34 @@ describe('apps/backend Phase 2A Hybrid BinancePublicAdapter integration', () => 
           feedState: 'STALE',
         });
         expect(fallbackBody.data.candles.map((c) => c.openTimeUtcMs)).toEqual([t0, t1, t2, t3]);
+
+        // 7. Restore REST & trigger reconnect -> system_health broadcasts OK / HEALTHY auto-recovery
+        failRest = false;
+        await handle.marketAdapter.binanceAdapter?.connect();
+        await flushMicrotasks();
+        const recoveredDelta = await queue.nextMatching(
+          (f) =>
+            f.kind === 'delta' &&
+            f.topic === 'system_health' &&
+            (f.data as { status?: string }).status === 'OK',
+        );
+        if (recoveredDelta.kind === 'delta') {
+          const payload = recoveredDelta.data as {
+            status: string;
+            feeds: Record<string, { feedState: string; isMock: boolean; source: string }>;
+          };
+          expect(payload.status).toBe('OK');
+          expect(payload.feeds['BTCUSDT']).toMatchObject({
+            source: 'binance-public',
+            isMock: false,
+            feedState: 'HEALTHY',
+          });
+          expect(payload.feeds['XAUUSD']).toMatchObject({
+            source: 'mock-seeded',
+            isMock: true,
+            feedState: 'HEALTHY',
+          });
+        }
       } finally {
         clientWs.close();
       }

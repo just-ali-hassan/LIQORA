@@ -71,6 +71,27 @@ export const SystemStatusSchema = z.object({
 });
 export type SystemStatus = z.infer<typeof SystemStatusSchema>;
 
+export const CandleCacheDiagnosticsSchema = z.object({
+  totalVerifiedCandles: z.number().int().nonnegative(),
+  lastIngestedUtcMs: UtcMsSchema.nullable(),
+  bySymbol: z.record(z.string(), z.number().int().nonnegative()),
+});
+export type CandleCacheDiagnostics = z.infer<typeof CandleCacheDiagnosticsSchema>;
+
+export const BinanceThrottlerDiagnosticsSchema = z.object({
+  enabled: z.boolean(),
+  connected: z.boolean(),
+  usedWeight1m: z.number().int().nonnegative(),
+  weightLimit1m: z.number().int().positive(),
+  utilizationPct: z.number().min(0).max(100),
+  headroomPct: z.number().min(0).max(100),
+  backgroundPaused: z.boolean(),
+  retryAfterUntilUtcMs: UtcMsSchema.nullable(),
+  queuedBackgroundCount: z.number().int().nonnegative(),
+  lastBackfillUtcMs: UtcMsSchema.nullable(),
+});
+export type BinanceThrottlerDiagnostics = z.infer<typeof BinanceThrottlerDiagnosticsSchema>;
+
 /**
  * Detailed health diagnostics (`GET /api/v1/system/health`).
  */
@@ -82,6 +103,8 @@ export const SystemHealthSchema = z.object({
   auditLastSeq: z.number().int().nonnegative(),
   ringBufferKeys: z.number().int().nonnegative(),
   uptimeSec: z.number().nonnegative(),
+  candleCache: CandleCacheDiagnosticsSchema.optional(),
+  binanceThrottler: BinanceThrottlerDiagnosticsSchema.optional(),
 });
 export type SystemHealth = z.infer<typeof SystemHealthSchema>;
 

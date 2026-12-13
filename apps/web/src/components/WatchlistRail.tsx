@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Moon, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { WatchlistItem } from '@liqora/contracts';
+import { formatProvenanceLabel } from '../lib/provenance.js';
 import { useAppState } from '../state/AppStateContext.js';
 
 export interface WatchlistRailProps {
@@ -53,6 +54,18 @@ export function WatchlistRail({ compact = false, onSelectSymbol }: WatchlistRail
     );
   }, [filterText, items]);
 
+  const provenanceSummary = useMemo(() => {
+    const hasMock = items.some((i) => i.provenance.isMock);
+    const hasVerified = items.some((i) => !i.provenance.isMock);
+    if (hasMock && hasVerified) {
+      return 'MIXED';
+    }
+    if (hasVerified) {
+      return 'BINANCE';
+    }
+    return 'MOCK';
+  }, [items]);
+
   return (
     <div
       className={`flex h-full flex-col bg-bg-surface ${compact ? '' : 'w-60 border-r border-border-subtle'}`}
@@ -63,10 +76,22 @@ export function WatchlistRail({ compact = false, onSelectSymbol }: WatchlistRail
           <h2 className="text-xs font-semibold tracking-wider text-text-secondary uppercase">
             Watchlist ({items.length})
           </h2>
-          <span className="warn-striped-badge inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] font-bold">
-            <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
-            <span>MOCK</span>
-          </span>
+          {provenanceSummary === 'MOCK' ? (
+            <span className="warn-striped-badge inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] font-bold">
+              <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>MOCK</span>
+            </span>
+          ) : provenanceSummary === 'MIXED' ? (
+            <span className="inline-flex items-center gap-1 rounded-sm border border-ok/40 bg-bg-elevated px-1.5 py-0.5 text-[10px] font-bold text-ok-text">
+              <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>MIXED</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-sm border border-ok/40 bg-bg-elevated px-1.5 py-0.5 text-[10px] font-bold text-ok-text">
+              <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>BINANCE</span>
+            </span>
+          )}
         </div>
 
         <div className="relative mt-2">
@@ -123,26 +148,45 @@ export function WatchlistRail({ compact = false, onSelectSymbol }: WatchlistRail
                   </span>
                 </div>
 
-                <div className="mt-1 flex items-center gap-1.5 text-[10px]">
-                  {item.provenance.isMock && (
-                    <span className="warn-striped-badge rounded-xs px-1 py-0.2 font-bold">
-                      MOCK DATA
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                  {item.provenance.isMock ? (
+                    <span
+                      className="warn-striped-badge rounded-xs px-1 py-0.2 font-bold"
+                      data-testid={`watchlist-source-${item.symbol}`}
+                    >
+                      {formatProvenanceLabel(item.provenance)}
+                    </span>
+                  ) : (
+                    <span
+                      className="rounded-xs border border-ok/40 bg-bg-base px-1 py-0.2 font-bold text-ok-text"
+                      data-testid={`watchlist-source-${item.symbol}`}
+                    >
+                      {formatProvenanceLabel(item.provenance)}
                     </span>
                   )}
                   {feedState === 'HEALTHY' && (
-                    <span className="inline-flex items-center gap-0.5 text-ok-text">
+                    <span
+                      className="inline-flex items-center gap-0.5 text-ok-text"
+                      data-testid={`watchlist-health-${item.symbol}`}
+                    >
                       <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
                       <span>HEALTHY</span>
                     </span>
                   )}
                   {feedState === 'MARKET_CLOSED' && (
-                    <span className="inline-flex items-center gap-0.5 text-neutral-text">
+                    <span
+                      className="inline-flex items-center gap-0.5 text-neutral-text"
+                      data-testid={`watchlist-health-${item.symbol}`}
+                    >
                       <Moon className="h-2.5 w-2.5" aria-hidden="true" />
-                      <span>CLOSED</span>
+                      <span>MARKET_CLOSED</span>
                     </span>
                   )}
                   {feedState === 'STALE' && (
-                    <span className="inline-flex items-center gap-0.5 font-semibold text-warn-text">
+                    <span
+                      className="inline-flex items-center gap-0.5 font-semibold text-warn-text"
+                      data-testid={`watchlist-health-${item.symbol}`}
+                    >
                       <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
                       <span>STALE</span>
                     </span>

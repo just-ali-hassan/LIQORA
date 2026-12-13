@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BarChart2,
   Bot,
+  CheckCircle2,
   Command,
   Eye,
   EyeOff,
@@ -11,6 +12,7 @@ import {
   List,
   Maximize2,
   Minimize2,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -26,6 +28,7 @@ import {
   filterVisiblePlaceholderOverlays,
   type CrosshairReadout,
 } from '../charting/index.js';
+import { formatProvenanceLabel } from '../lib/provenance.js';
 import { formatTimestampInTimezone, getTimezoneShortLabel } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 import { AnalysisPanel } from './AnalysisPanel.js';
@@ -148,17 +151,51 @@ export function ChartWorkspaceSlot() {
             {activeSymbol}
           </span>
 
-          <span
-            className="warn-striped-badge inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] font-bold"
-            data-testid="chart-header-source-badge"
-          >
-            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-            <span>{activeFeedProvenance.isMock ? 'MOCK DATA' : activeFeedProvenance.source}</span>
-          </span>
+          {activeFeedProvenance.isMock ? (
+            <span
+              className="warn-striped-badge inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] font-bold"
+              data-testid="chart-header-source-badge"
+            >
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+              <span>{formatProvenanceLabel(activeFeedProvenance)}</span>
+            </span>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1 rounded-sm border border-ok/40 bg-bg-elevated px-2 py-0.5 text-[11px] font-bold text-ok-text"
+              data-testid="chart-header-source-badge"
+            >
+              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+              <span>{formatProvenanceLabel(activeFeedProvenance)}</span>
+            </span>
+          )}
 
-          <span className="hidden rounded-sm border border-border-subtle bg-bg-elevated px-2 py-0.5 text-[11px] font-medium text-text-secondary sm:inline-flex">
-            {activeFeedProvenance.feedState}
-          </span>
+          {activeFeedProvenance.feedState === 'HEALTHY' && (
+            <span
+              className="hidden items-center gap-1 rounded-sm border border-ok/40 bg-bg-elevated px-2 py-0.5 text-[11px] font-medium text-ok-text sm:inline-flex"
+              data-testid="chart-header-feed-badge"
+            >
+              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+              <span>HEALTHY</span>
+            </span>
+          )}
+          {activeFeedProvenance.feedState === 'MARKET_CLOSED' && (
+            <span
+              className="hidden items-center gap-1 rounded-sm border border-border-strong bg-bg-elevated px-2 py-0.5 text-[11px] font-medium text-neutral-text sm:inline-flex"
+              data-testid="chart-header-feed-badge"
+            >
+              <Moon className="h-3 w-3" aria-hidden="true" />
+              <span>MARKET_CLOSED</span>
+            </span>
+          )}
+          {activeFeedProvenance.feedState === 'STALE' && (
+            <span
+              className="warn-striped-badge hidden items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] font-bold sm:inline-flex"
+              data-testid="chart-header-feed-badge"
+            >
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+              <span>STALE</span>
+            </span>
+          )}
 
           {isResyncing && (
             <span

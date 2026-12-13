@@ -236,7 +236,7 @@ Rendered outside all scroll containers at `z-index: 100` on every route and view
 | :--- | :--- | :--- |
 | **Live Chart** | **Phase 1 (Active)** | Full interactive chart, watchlist, TZ/TF controls, placeholder overlays & AI panel |
 | **Settings** | **Phase 1 (Partial)** | Appearance (dark/light, color-blind toggle), default TZ, overlay defaults, About/Licenses (TradingView attribution); future sections badged `Planned — Phase X` |
-| **Overview** | `Planned — Phase 2` | Roadmap placeholder card |
+| **Overview** | **Phase 2 (Active)** | Live operational dashboard: System & Safety Posture summary, 6-symbol Watchlist Market Snapshot cards (`BINANCE PUBLIC` vs `MOCK DATA`), and Feed Health & Persistence Diagnostics (`candles` cache, last backfill, throttler headroom) |
 | **Signal Details** | `Planned — Phase 3` | Roadmap placeholder card |
 | **Strategy Builder** | `Planned — Phase 5` | Roadmap placeholder card |
 | **Backtesting** | `Planned — Phase 6` | Roadmap placeholder card |
@@ -389,7 +389,7 @@ flowchart TD
 
 ## 14. Screen Inventory (9 Planned Screens)
 
-1. **Overview (`Planned — Phase 2`):** Mode & risk budget summary, feed/watchdog health cards, watchlist mini-grid, recent signals, active positions table.
+1. **Overview (`Phase 2`):** Mode & safety posture summary, 6-symbol watchlist snapshot cards (`BINANCE PUBLIC` vs `MOCK DATA`, timeframe readiness, `FeedHealth`), and Feed Health & Persistence Diagnostics (`candles` cache, last backfill, throttler headroom).
 2. **Live Chart (`Phase 1`):** Primary workspace (§7) with watchlist rail, Lightweight Charts + SMC/ICT overlays, and AI Analysis panel.
 3. **Signal Details (`Planned — Phase 3`):** Full-page expansion of §9 Analysis Panel plus synchronized `15m`/`1h`/`4h`/`1D` mini-chart strip and signal audit history.
 4. **Execution Controls (`Planned — Phase 8`):** Operating mode switcher (`SIGNAL`/`APPROVAL`/`TURBO`) with asymmetric friction, pending approval order queue, active positions, and Emergency Stop policy controls.

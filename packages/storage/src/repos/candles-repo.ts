@@ -79,6 +79,13 @@ export interface QueryCandlesInput {
   limit?: number;
 }
 
+export interface CandleCacheSummary {
+  readonly totalVerifiedCandles: number;
+  readonly lastIngestedUtcMs: number | null;
+  readonly bySymbol: Record<string, number>;
+  readonly readyTimeframesBySymbol: Record<string, Timeframe[]>;
+}
+
 /**
  * Verified closed-candle repository (`candles`, `DATABASE.md §6.1, §8, §9`).
  * Never persists `mock` / `mock-seeded` or unclosed forming bars.
@@ -267,6 +274,62 @@ export class CandlesRepo {
       .get(validProvider, validSymbol, validTf) as { count: number };
 
     return row.count;
+  }
+
+  getCacheSummary(provider?: string): CandleCacheSummary {
+    const rows = (
+      provider !== undefined
+        ? this.#sqlite
+            .prepare(
+              `SELECT symbol, tf, COUNT(*) AS count, MAX(ingested_utc_ms) AS max_ingested
+               FROM candles
+               WHERE provider = ?
+               GROUP BY symbol, tf
+               ORDER BY symbol ASC`,
+            )
+            .all(assertVerifiedProvider(provider))
+        : this.#sqlite
+            .prepare(
+              `SELECT symbol, tf, COUNT(*) AS count, MAX(ingested_utc_ms) AS max_ingested
+               FROM candles
+               GROUP BY symbol, tf
+               ORDER BY symbol ASC`,
+            )
+            .all()
+    ) as Array<{ symbol: string; tf: string; count: number; max_ingested: number | null }>;
+
+    let totalVerifiedCandles = 0;
+    let lastIngestedUtcMs: number | null = null;
+    const bySymbol: Record<string, number> = {};
+    const readyTimeframesBySymbol: Record<string, Timeframe[]> = {};
+
+    for (const row of rows) {
+      totalVerifiedCandles += row.count;
+      bySymbol[row.symbol] = (bySymbol[row.symbol] ?? 0) + row.count;
+      if (row.count > 0) {
+        const parsedTf = TimeframeSchema.safeParse(row.tf);
+        if (parsedTf.success) {
+          const list = readyTimeframesBySymbol[row.symbol] ?? [];
+          if (!list.includes(parsedTf.data)) {
+            list.push(parsedTf.data);
+          }
+          readyTimeframesBySymbol[row.symbol] = list;
+        }
+      }
+      if (row.max_ingested !== null) {
+        lastIngestedUtcMs =
+          lastIngestedUtcMs === null
+            ? row.max_ingested
+            : Math.max(lastIngestedUtcMs, row.max_ingested);
+      }
+    }
+
+    return {
+      totalVerifiedCandles,
+      lastIngestedUtcMs,
+      bySymbol,
+      readyTimeframesBySymbol,
+    };
   }
 
   /**

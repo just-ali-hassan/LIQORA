@@ -19,8 +19,10 @@ import {
   type Candle,
   type DataProvenance,
   type DisplayTimezone,
+  type MarketProviderInfo,
   type SafetyStateResponse,
   type SettingsBundleResponse,
+  type SystemHealth,
   type SystemStatus,
   type Timeframe,
   type UiSettings,
@@ -37,9 +39,11 @@ import {
   disarmEmergencyStop,
   engageEmergencyStop,
   fetchMarketCandles,
+  fetchMarketProviders,
   fetchMarketSnapshot,
   fetchSafetyState,
   fetchSettings,
+  fetchSystemHealth,
   fetchSystemStatus,
   fetchWatchlist,
   updateUiSettings,
@@ -64,6 +68,8 @@ export interface AppStateContextValue {
   readonly zenMode: boolean;
   readonly toggleZenMode: () => void;
   readonly systemStatus: SystemStatus | null;
+  readonly systemHealth: SystemHealth | null;
+  readonly marketProviders: readonly MarketProviderInfo[];
   readonly safetyState: SafetyStateResponse | null;
   readonly settingsBundle: SettingsBundleResponse | null;
   readonly watchlist: readonly WatchlistItem[];
@@ -90,6 +96,7 @@ export interface AppStateContextValue {
   readonly triggerEmergencyStop: () => Promise<void>;
   readonly submitDisarm: (confirmationPhrase: string, reason: string) => Promise<void>;
   readonly refreshBootstrap: () => Promise<void>;
+  readonly refreshDiagnostics: () => Promise<void>;
   readonly commandPaletteOpen: boolean;
   readonly setCommandPaletteOpen: (open: boolean) => void;
   readonly shortcutHelpOpen: boolean;
@@ -233,6 +240,9 @@ export interface AppStateProviderProps {
   readonly disableNetworkBootstrap?: boolean;
   readonly initialScreen?: ScreenId;
   readonly initialSystemStatus?: SystemStatus | null;
+  readonly initialSystemHealth?: SystemHealth | null;
+  readonly initialMarketProviders?: readonly MarketProviderInfo[];
+  readonly initialWatchlist?: readonly WatchlistItem[];
   readonly initialSafetyState?: SafetyStateResponse | null;
 }
 
@@ -241,6 +251,9 @@ export function AppStateProvider({
   disableNetworkBootstrap = false,
   initialScreen,
   initialSystemStatus = null,
+  initialSystemHealth = null,
+  initialMarketProviders = [],
+  initialWatchlist = [],
   initialSafetyState = null,
 }: AppStateProviderProps) {
   const [activeScreen, setActiveScreen] = useState<ScreenId>(() => {
@@ -261,9 +274,12 @@ export function AppStateProvider({
     readStoredOverlayVisibility(),
   );
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(initialSystemStatus);
+  const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(initialSystemHealth);
+  const [marketProviders, setMarketProviders] =
+    useState<readonly MarketProviderInfo[]>(initialMarketProviders);
   const [safetyState, setSafetyState] = useState<SafetyStateResponse | null>(initialSafetyState);
   const [settingsBundle, setSettingsBundle] = useState<SettingsBundleResponse | null>(null);
-  const [watchlist, setWatchlist] = useState<readonly WatchlistItem[]>([]);
+  const [watchlist, setWatchlist] = useState<readonly WatchlistItem[]>(initialWatchlist);
   const [activeSymbol, setActiveSymbolState] = useState<string>('BTCUSDT');
   const [activeTimeframe, setActiveTimeframe] = useState<Timeframe>('15m');
   const [candles, setCandles] = useState<readonly Candle[]>([]);
@@ -288,11 +304,16 @@ export function AppStateProvider({
     symbol: activeSymbol,
     tf: activeTimeframe,
   });
+  const activeScreenRef = useRef<ScreenId>(activeScreen);
   const chartFetchSeqRef = useRef(0);
 
   useEffect(() => {
     activeViewRef.current = { symbol: activeSymbol, tf: activeTimeframe };
   }, [activeSymbol, activeTimeframe]);
+
+  useEffect(() => {
+    activeScreenRef.current = activeScreen;
+  }, [activeScreen]);
 
   const setActiveSymbol = useCallback((symbol: string) => {
     setActiveSymbolState(symbol.toUpperCase());
@@ -494,21 +515,49 @@ export function AppStateProvider({
     wsClientRef.current?.setViewTopics(activeSymbol, activeTimeframe);
   }, [activeSymbol, activeTimeframe, disableNetworkBootstrap, loadChartCandles]);
 
+  const refreshDiagnostics = useCallback(async () => {
+    if (disableNetworkBootstrap) {
+      return;
+    }
+    const [health, providers, wl] = await Promise.all([
+      fetchSystemHealth().catch(() => null),
+      fetchMarketProviders().catch(() => null),
+      fetchWatchlist().catch(() => null),
+    ]);
+    if (health) {
+      setSystemHealth(health);
+    }
+    if (providers) {
+      setMarketProviders(providers);
+    }
+    if (wl) {
+      setWatchlist(wl);
+    }
+  }, [disableNetworkBootstrap]);
+
   const refreshBootstrap = useCallback(async () => {
     if (disableNetworkBootstrap) {
       return;
     }
     try {
-      const [status, safety, settings, wl] = await Promise.all([
+      const [status, safety, settings, wl, health, providers] = await Promise.all([
         fetchSystemStatus(),
         fetchSafetyState(),
         fetchSettings(),
         fetchWatchlist(),
+        fetchSystemHealth().catch(() => null),
+        fetchMarketProviders().catch(() => null),
       ]);
       setSystemStatus(status);
       setSafetyState(safety);
       setSettingsBundle(settings);
       setWatchlist(wl);
+      if (health) {
+        setSystemHealth(health);
+      }
+      if (providers) {
+        setMarketProviders(providers);
+      }
       setUiSettings(settings.settings.ui);
       setBackendError(null);
     } catch (error) {
@@ -582,6 +631,12 @@ export function AppStateProvider({
               }),
             );
           }
+          if (parsed.data.status) {
+            setSystemHealth((prev) => (prev ? { ...prev, status: parsed.data.status! } : prev));
+          }
+          if (activeScreenRef.current === 'overview') {
+            void refreshDiagnostics();
+          }
         }
         return;
       }
@@ -635,7 +690,14 @@ export function AppStateProvider({
       wsClient.disconnect();
       wsClientRef.current = null;
     };
-  }, [disableNetworkBootstrap, loadChartCandles, refreshBootstrap]);
+  }, [disableNetworkBootstrap, loadChartCandles, refreshBootstrap, refreshDiagnostics]);
+
+  useEffect(() => {
+    if (disableNetworkBootstrap || activeScreen !== 'overview') {
+      return;
+    }
+    void refreshDiagnostics();
+  }, [activeScreen, disableNetworkBootstrap, refreshDiagnostics]);
 
   const updateUi = useCallback(
     async (patch: Partial<UiSettings>) => {
@@ -840,6 +902,8 @@ export function AppStateProvider({
       zenMode,
       toggleZenMode,
       systemStatus,
+      systemHealth,
+      marketProviders,
       safetyState,
       settingsBundle,
       watchlist,
@@ -866,6 +930,7 @@ export function AppStateProvider({
       triggerEmergencyStop,
       submitDisarm,
       refreshBootstrap,
+      refreshDiagnostics,
       commandPaletteOpen,
       setCommandPaletteOpen,
       shortcutHelpOpen,
@@ -903,13 +968,16 @@ export function AppStateProvider({
       pushToast,
       refreshBootstrap,
       refreshChartData,
+      refreshDiagnostics,
       safetyState,
       setActiveSymbol,
       setScreen,
       settingsBundle,
       shortcutHelpOpen,
       submitDisarm,
+      systemHealth,
       systemStatus,
+      marketProviders,
       toasts,
       toggleActiveOnlyOverlays,
       toggleHideAllOverlays,

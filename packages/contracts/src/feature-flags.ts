@@ -18,9 +18,9 @@ export const FEATURE_FLAGS = {
   },
   VERIFIED_MARKET_DATA: {
     phase: 2,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 2',
-    description: 'Binance Public adapter + Overview screen',
+    enabled: true,
+    plannedLabel: 'Phase 2',
+    description: 'Binance Public adapter + FeedHealth monitor + Overview screen',
   },
   DETERMINISTIC_SMC_ENGINE: {
     phase: 3,
