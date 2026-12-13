@@ -10,3 +10,4 @@ export * from './ws.js';
 export * from './feature-flags.js';
 export * from './analysis.js';
 export * from './ai.js';
+export * from './strategy-dsl.js';

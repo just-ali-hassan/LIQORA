@@ -103,21 +103,39 @@ stateDiagram-v2
 ## 5. Custom Strategy Builder & Declarative Rule AST (Phase 5)
 
 ### 5.1 Closed Zod-Validated Rule DSL
-Custom strategies compose rules strictly inside a declarative JSON AST validated by `packages/contracts`:
-- **Logical Combinators:** `ALL`, `ANY`, `NOT`
-- **Numeric Comparisons:** `>=`, `<=`, `between`
-- **Cataloged SMC/ICT Predicates:** `htf_bias`, `liquidity_swept`, `bos_confirmed`, `choch_confirmed`, `displacement_present`, `fvg_overlap`, `ob_overlap`, `in_killzone`, `rr_ratio`, `session_level_swept`
-- **Strictly Forbidden:** Arbitrary JavaScript, `eval`, `new Function`, dynamic imports, or uncataloged field access.
+Custom strategies compose rules strictly inside a versioned, bounded declarative JSON AST (`StrategyDslDocumentSchema`, `dslVersion: 1`, `kind: 'strategy_rule_ast'`) validated by `packages/contracts` and `packages/analysis-engine`:
+- **Logical Combinators:** `ALL` (`rules[]`), `ANY` (`rules[]`), `NOT` (`rule`)
+- **Numeric Comparisons:** `>=`, `<=`, `between` (`min <= max`)
+- **Cataloged SMC/ICT Predicates:** `htf_bias`, `liquidity_swept`, `session_level_swept`, `bos_confirmed`, `choch_confirmed`, `displacement_present`, `fvg_overlap`, `ob_overlap`, `in_killzone`, `rr_ratio`
+- **Explicit Invalidation & Risk Specs:** `invalidation` (`POI_DISTAL` | `SWING_EXTREME` | `ATR_MULTIPLE`, `atrBufferMultiple`, `requireCloseInvalidation`) and `risk` (`minRrRatio`, `maxRiskPerTradePct <= 1.0`, `allowedDirections`, `allowedTimeframes`)
+- **Hard Safety Bounds:** Max AST nesting depth `6`, max `64` nodes per rule tree (`128` total across `root` + `confluenceRules`), max `16` children per combinator, max `200` bar lookback, and strict prototype-pollution/unknown-key rejection
+- **Strictly Forbidden:** Arbitrary JavaScript, `eval`, `new Function`, dynamic imports, dynamic property traversal, regex DoS, or uncataloged field access.
 
 ```json
 {
-  "op": "ALL",
-  "rules": [
-    { "predicate": "htf_bias", "tf": "4h", "equals": "BULLISH" },
-    { "predicate": "liquidity_swept", "targets": ["PDL", "ASIAN_LOW"], "withinBars": 8 },
-    { "predicate": "fvg_overlap", "tf": "15m", "unmitigatedOnly": true },
-    { "predicate": "rr_ratio", "operator": ">=", "value": 2.5 }
-  ]
+  "dslVersion": 1,
+  "kind": "strategy_rule_ast",
+  "root": {
+    "op": "ALL",
+    "rules": [
+      { "predicate": "htf_bias", "tf": "4h", "equals": "BULLISH" },
+      { "predicate": "liquidity_swept", "targets": ["PDL", "ASIAN_LOW"], "withinBars": 8 },
+      { "predicate": "fvg_overlap", "tf": "15m", "unmitigatedOnly": true },
+      { "predicate": "rr_ratio", "operator": ">=", "value": 2.5 }
+    ]
+  },
+  "confluenceRules": [],
+  "invalidation": {
+    "mode": "POI_DISTAL",
+    "atrBufferMultiple": 0.1,
+    "requireCloseInvalidation": true
+  },
+  "risk": {
+    "minRrRatio": 2.5,
+    "maxRiskPerTradePct": 1.0,
+    "allowedDirections": ["LONG"],
+    "allowedTimeframes": ["15m"]
+  }
 }
 ```
 

@@ -10,10 +10,12 @@ import type {
 import { computeMtfConfluence } from './confluence.js';
 import {
   INTERNAL_PRICE_SCALE,
+  PARAM_SCALE_DENOM,
   absBigInt,
   formatScaledBigInt,
   maxBigInt,
   parseDecimalToScaledBigInt,
+  scaleParameterNumber,
   type ScaledCandleInternal,
 } from './math.js';
 import { isDisplacementBar } from './pd-arrays.js';
@@ -39,7 +41,7 @@ const SWEEP_LOOKBACK_BARS = 24;
 const BREAK_LOOKBACK_BARS = 16;
 const CHOCH_REVERSAL_LOOKBACK_BARS = 12;
 
-interface CandidatePoi {
+export interface CandidatePoi {
   readonly poiId: string;
   readonly poiKind: 'OB' | 'FVG' | 'NONE';
   readonly direction: SetupDirection;
@@ -53,6 +55,20 @@ interface CandidatePoi {
   readonly confirmBarIndex: number;
   readonly candleOpenUtcMs: number;
   readonly invalidationRule: string;
+}
+
+export interface SetupTradePlan {
+  readonly entryScaled: bigint;
+  readonly slScaled: bigint;
+  readonly tp1Scaled: bigint;
+  readonly tp2Scaled: bigint | null;
+  readonly invalidationScaled: bigint;
+  readonly invalidationRule: string;
+  readonly riskScaled: bigint;
+  readonly rewardScaled: bigint;
+  readonly rrRatio: number;
+  readonly directionalOrderValid: boolean;
+  readonly minRrPassed: boolean;
 }
 
 interface TargetCandidate {
@@ -178,7 +194,7 @@ function collectOpposingTargets(input: {
   return targets;
 }
 
-function trackSetupLifecycle(input: {
+export function trackSetupLifecycle(input: {
   readonly direction: SetupDirection;
   readonly entryScaled: bigint;
   readonly slScaled: bigint;
@@ -297,26 +313,14 @@ function trackSetupLifecycle(input: {
   };
 }
 
-/**
- * Pure deterministic setup detector and 6-rule grading engine (`FEATURE_DEVELOPMENT.md §4`).
- * Evaluates every rule strictly at `<= setup.confirmedAtUtc` to guarantee zero-lookahead prefix invariance.
- */
-export function detectAndGradeSetups(input: {
+export function collectCandidatePois(input: {
   readonly bars: readonly ScaledCandleInternal[];
-  readonly atrSeries: readonly bigint[];
-  readonly swings: readonly SwingPoint[];
-  readonly structureBreaks: readonly StructureBreak[];
   readonly orderBlocks: readonly OrderBlock[];
   readonly fairValueGaps: readonly FairValueGap[];
-  readonly liquidityPools: readonly LiquidityPool[];
-  readonly liquiditySweeps: readonly LiquiditySweep[];
-  readonly killzoneBars: readonly KillzoneBarMatch[];
-  readonly referenceLevels: readonly ReferenceLevel[];
-  readonly htfStructures: readonly ConfirmedHtfStructure[];
-  readonly params: SmcBaselineParams;
-}): { setups: GradedSetup[]; grades: SetupGrade[] } {
+  readonly structureBreaks: readonly StructureBreak[];
+}): CandidatePoi[] {
   if (input.bars.length === 0) {
-    return { setups: [], grades: [] };
+    return [];
   }
 
   const barIdxByCloseUtc = new Map<number, number>();
@@ -324,7 +328,7 @@ export function detectAndGradeSetups(input: {
     barIdxByCloseUtc.set(b.closeTimeUtcMs, b.index);
   }
 
-  const candidates: CandidatePoi[] = [];
+  const rawCandidates: CandidatePoi[] = [];
 
   for (const ob of input.orderBlocks) {
     const confirmBarIndex = barIdxByCloseUtc.get(ob.confirmedAtUtc);
@@ -338,7 +342,7 @@ export function detectAndGradeSetups(input: {
     const entryScaled = direction === 'LONG' ? highScaled : lowScaled;
     const invalidationScaled = direction === 'LONG' ? lowScaled : highScaled;
 
-    candidates.push({
+    rawCandidates.push({
       poiId: ob.id,
       poiKind: 'OB',
       direction,
@@ -370,7 +374,7 @@ export function detectAndGradeSetups(input: {
     const ceScaled = parseDecimalToScaledBigInt(fvg.cePrice, INTERNAL_PRICE_SCALE);
     const invalidationScaled = direction === 'LONG' ? lowScaled : highScaled;
 
-    candidates.push({
+    rawCandidates.push({
       poiId: fvg.id,
       poiKind: 'FVG',
       direction,
@@ -419,7 +423,7 @@ export function detectAndGradeSetups(input: {
     const invalidationScaled = direction === 'LONG' ? bar.lowScaled : bar.highScaled;
     const invFormatted = formatScaledBigInt(invalidationScaled, bar.displayScale);
 
-    candidates.push({
+    rawCandidates.push({
       poiId: brk.id,
       poiKind: 'NONE',
       direction,
@@ -439,8 +443,7 @@ export function detectAndGradeSetups(input: {
     });
   }
 
-  // Sort deterministically & enforce deduplication on `(poiId, direction)`
-  candidates.sort(
+  rawCandidates.sort(
     (a, b) =>
       a.confirmedAtUtc - b.confirmedAtUtc ||
       a.anchorTimeUtc - b.anchorTimeUtc ||
@@ -448,16 +451,195 @@ export function detectAndGradeSetups(input: {
   );
 
   const seenDedup = new Set<string>();
-  const setups: GradedSetup[] = [];
-  const grades: SetupGrade[] = [];
-
-  for (const cand of candidates) {
+  const deduped: CandidatePoi[] = [];
+  for (const cand of rawCandidates) {
     const dedupKey = `${cand.poiId}:${cand.direction}`;
     if (seenDedup.has(dedupKey)) {
       continue;
     }
     seenDedup.add(dedupKey);
+    deduped.push(cand);
+  }
+  return deduped;
+}
 
+export function resolveSetupTradePlan(input: {
+  readonly candidate: CandidatePoi;
+  readonly atrAtConfirm: bigint;
+  readonly swings: readonly SwingPoint[];
+  readonly structureBreaks: readonly StructureBreak[];
+  readonly liquidityPools: readonly LiquidityPool[];
+  readonly referenceLevels: readonly ReferenceLevel[];
+  readonly bars: readonly ScaledCandleInternal[];
+  readonly invalidationMode?: 'POI_DISTAL' | 'SWING_EXTREME' | 'ATR_MULTIPLE';
+  readonly atrBufferMultiple?: number;
+  readonly minRrRatio?: number;
+}): SetupTradePlan {
+  const cand = input.candidate;
+  const setupConfirmedAtUtc = cand.confirmedAtUtc;
+  const invalidationMode = input.invalidationMode ?? 'POI_DISTAL';
+  const atrBufferMultiple = input.atrBufferMultiple ?? 0.1;
+  const minRrRatio = input.minRrRatio ?? 2.0;
+
+  const minTickScaled = 10n ** BigInt(Math.max(0, INTERNAL_PRICE_SCALE - cand.displayScale));
+  const bufferScaled = maxBigInt(
+    minTickScaled,
+    (input.atrAtConfirm * scaleParameterNumber(atrBufferMultiple)) / PARAM_SCALE_DENOM,
+  );
+
+  let invalidationScaled = cand.invalidationScaled;
+  let invalidationRule = cand.invalidationRule;
+
+  if (invalidationMode === 'SWING_EXTREME') {
+    const targetKind = cand.direction === 'LONG' ? 'SWING_LOW' : 'SWING_HIGH';
+    let latestSwing: SwingPoint | null = null;
+    for (const sw of input.swings) {
+      if (sw.kind !== targetKind || sw.confirmedAtUtc > setupConfirmedAtUtc) {
+        continue;
+      }
+      const swScaled = parseDecimalToScaledBigInt(sw.price, INTERNAL_PRICE_SCALE);
+      const validSide =
+        cand.direction === 'LONG' ? swScaled < cand.entryScaled : swScaled > cand.entryScaled;
+      if (validSide) {
+        latestSwing = sw;
+      }
+    }
+    if (latestSwing) {
+      invalidationScaled = parseDecimalToScaledBigInt(latestSwing.price, INTERNAL_PRICE_SCALE);
+      invalidationRule =
+        cand.direction === 'LONG'
+          ? `Invalidated if a closed candle closes below ${latestSwing.price} (confirmed swing low ${latestSwing.id}).`
+          : `Invalidated if a closed candle closes above ${latestSwing.price} (confirmed swing high ${latestSwing.id}).`;
+    }
+  } else if (invalidationMode === 'ATR_MULTIPLE') {
+    const atrOffset = maxBigInt(
+      minTickScaled,
+      (input.atrAtConfirm * scaleParameterNumber(Math.max(0.1, atrBufferMultiple))) /
+        PARAM_SCALE_DENOM,
+    );
+    invalidationScaled =
+      cand.direction === 'LONG'
+        ? maxBigInt(minTickScaled, cand.entryScaled - atrOffset)
+        : cand.entryScaled + atrOffset;
+    const invText = formatScaledBigInt(invalidationScaled, cand.displayScale);
+    invalidationRule =
+      cand.direction === 'LONG'
+        ? `Invalidated if a closed candle closes below ${invText} (${atrBufferMultiple}x ATR stop).`
+        : `Invalidated if a closed candle closes above ${invText} (${atrBufferMultiple}x ATR stop).`;
+  }
+
+  const slScaled =
+    invalidationMode === 'ATR_MULTIPLE'
+      ? invalidationScaled
+      : cand.direction === 'LONG'
+        ? maxBigInt(minTickScaled, invalidationScaled - bufferScaled)
+        : invalidationScaled + bufferScaled;
+
+  const riskScaled = absBigInt(cand.entryScaled - slScaled);
+  const opposingTargets = collectOpposingTargets({
+    direction: cand.direction,
+    entryScaled: cand.entryScaled,
+    setupConfirmedAtUtc,
+    swings: input.swings,
+    structureBreaks: input.structureBreaks,
+    liquidityPools: input.liquidityPools,
+    referenceLevels: input.referenceLevels,
+    bars: input.bars,
+    confirmBarIndex: cand.confirmBarIndex,
+  });
+
+  const minRrScaled = scaleParameterNumber(minRrRatio);
+  const qualifiedTargets =
+    riskScaled > 0n
+      ? opposingTargets.filter((t) => t.distance * PARAM_SCALE_DENOM >= riskScaled * minRrScaled)
+      : [];
+
+  let tp1Scaled: bigint;
+  let tp2Scaled: bigint | null = null;
+
+  if (qualifiedTargets.length > 0) {
+    tp1Scaled = qualifiedTargets[0]!.priceScaled;
+    if (qualifiedTargets.length > 1) {
+      tp2Scaled = qualifiedTargets[1]!.priceScaled;
+    } else {
+      tp2Scaled =
+        cand.direction === 'LONG'
+          ? tp1Scaled + riskScaled
+          : maxBigInt(minTickScaled, tp1Scaled - riskScaled);
+    }
+  } else if (opposingTargets.length > 0) {
+    tp1Scaled = opposingTargets.at(-1)!.priceScaled;
+  } else {
+    const fallbackReward = maxBigInt(minTickScaled, riskScaled);
+    tp1Scaled =
+      cand.direction === 'LONG'
+        ? cand.entryScaled + fallbackReward
+        : maxBigInt(minTickScaled, cand.entryScaled - fallbackReward);
+  }
+
+  const rewardScaled = absBigInt(tp1Scaled - cand.entryScaled);
+  const rrScaled = riskScaled > 0n ? (rewardScaled * 10_000n) / riskScaled : 0n;
+  const rrRatio = Number(rrScaled) / 10_000;
+
+  const directionalOrderValid =
+    cand.direction === 'LONG'
+      ? slScaled < cand.entryScaled && tp1Scaled > cand.entryScaled
+      : slScaled > cand.entryScaled && tp1Scaled < cand.entryScaled;
+
+  const minRrPassed =
+    riskScaled > 0n &&
+    invalidationScaled !== cand.entryScaled &&
+    directionalOrderValid &&
+    rewardScaled * PARAM_SCALE_DENOM >= riskScaled * minRrScaled;
+
+  return {
+    entryScaled: cand.entryScaled,
+    slScaled,
+    tp1Scaled,
+    tp2Scaled,
+    invalidationScaled,
+    invalidationRule,
+    riskScaled,
+    rewardScaled,
+    rrRatio,
+    directionalOrderValid,
+    minRrPassed,
+  };
+}
+
+/**
+ * Pure deterministic setup detector and 6-rule grading engine (`FEATURE_DEVELOPMENT.md §4`).
+ * Evaluates every rule strictly at `<= setup.confirmedAtUtc` to guarantee zero-lookahead prefix invariance.
+ */
+export function detectAndGradeSetups(input: {
+  readonly bars: readonly ScaledCandleInternal[];
+  readonly atrSeries: readonly bigint[];
+  readonly swings: readonly SwingPoint[];
+  readonly structureBreaks: readonly StructureBreak[];
+  readonly orderBlocks: readonly OrderBlock[];
+  readonly fairValueGaps: readonly FairValueGap[];
+  readonly liquidityPools: readonly LiquidityPool[];
+  readonly liquiditySweeps: readonly LiquiditySweep[];
+  readonly killzoneBars: readonly KillzoneBarMatch[];
+  readonly referenceLevels: readonly ReferenceLevel[];
+  readonly htfStructures: readonly ConfirmedHtfStructure[];
+  readonly params: SmcBaselineParams;
+}): { setups: GradedSetup[]; grades: SetupGrade[] } {
+  const candidates = collectCandidatePois({
+    bars: input.bars,
+    orderBlocks: input.orderBlocks,
+    fairValueGaps: input.fairValueGaps,
+    structureBreaks: input.structureBreaks,
+  });
+
+  if (candidates.length === 0) {
+    return { setups: [], grades: [] };
+  }
+
+  const setups: GradedSetup[] = [];
+  const grades: SetupGrade[] = [];
+
+  for (const cand of candidates) {
     const setupConfirmedAtUtc = cand.confirmedAtUtc;
     const expectedBias: TrendBias = cand.direction === 'LONG' ? 'BULLISH' : 'BEARISH';
 
@@ -610,67 +792,19 @@ export function detectAndGradeSetups(input: {
 
     // 6. MIN_RR_SATISFIED (Mandatory) + BigInt scaled Entry/SL/TP1/TP2
     const atrAtConfirm = input.atrSeries[cand.confirmBarIndex] ?? 0n;
-    const minTickScaled = 10n ** BigInt(Math.max(0, INTERNAL_PRICE_SCALE - cand.displayScale));
-    const bufferScaled = maxBigInt(minTickScaled, atrAtConfirm / 10n);
-    const slScaled =
-      cand.direction === 'LONG'
-        ? maxBigInt(minTickScaled, cand.invalidationScaled - bufferScaled)
-        : cand.invalidationScaled + bufferScaled;
-
-    const riskScaled = absBigInt(cand.entryScaled - slScaled);
-    const opposingTargets = collectOpposingTargets({
-      direction: cand.direction,
-      entryScaled: cand.entryScaled,
-      setupConfirmedAtUtc,
+    const tradePlan = resolveSetupTradePlan({
+      candidate: cand,
+      atrAtConfirm,
       swings: input.swings,
       structureBreaks: input.structureBreaks,
       liquidityPools: input.liquidityPools,
       referenceLevels: input.referenceLevels,
       bars: input.bars,
-      confirmBarIndex: cand.confirmBarIndex,
+      invalidationMode: 'POI_DISTAL',
+      atrBufferMultiple: 0.1,
+      minRrRatio: 2.0,
     });
-
-    const qualifiedTargets =
-      riskScaled > 0n ? opposingTargets.filter((t) => t.distance >= riskScaled * 2n) : [];
-
-    let tp1Scaled: bigint;
-    let tp2Scaled: bigint | null = null;
-
-    if (qualifiedTargets.length > 0) {
-      tp1Scaled = qualifiedTargets[0]!.priceScaled;
-      if (qualifiedTargets.length > 1) {
-        tp2Scaled = qualifiedTargets[1]!.priceScaled;
-      } else {
-        tp2Scaled =
-          cand.direction === 'LONG'
-            ? tp1Scaled + riskScaled
-            : maxBigInt(minTickScaled, tp1Scaled - riskScaled);
-      }
-    } else if (opposingTargets.length > 0) {
-      // Furthest opposing target (< 2.0R) so MIN_RR_SATISFIED fails honestly
-      tp1Scaled = opposingTargets.at(-1)!.priceScaled;
-    } else {
-      const fallbackReward = maxBigInt(minTickScaled, riskScaled);
-      tp1Scaled =
-        cand.direction === 'LONG'
-          ? cand.entryScaled + fallbackReward
-          : maxBigInt(minTickScaled, cand.entryScaled - fallbackReward);
-    }
-
-    const rewardScaled = absBigInt(tp1Scaled - cand.entryScaled);
-    const rrScaled = riskScaled > 0n ? (rewardScaled * 10_000n) / riskScaled : 0n;
-    const rrRatio = Number(rrScaled) / 10_000;
-
-    const directionalOrderValid =
-      cand.direction === 'LONG'
-        ? slScaled < cand.entryScaled && tp1Scaled > cand.entryScaled
-        : slScaled > cand.entryScaled && tp1Scaled < cand.entryScaled;
-
-    const minRrPassed =
-      riskScaled > 0n &&
-      cand.invalidationScaled !== cand.entryScaled &&
-      directionalOrderValid &&
-      rewardScaled >= riskScaled * 2n;
+    const { slScaled, tp1Scaled, tp2Scaled, rrRatio, minRrPassed } = tradePlan;
 
     const rrReason = minRrPassed
       ? `R:R ${rrRatio.toFixed(2)} satisfies >= 2.00 minimum with explicit invalidation.`

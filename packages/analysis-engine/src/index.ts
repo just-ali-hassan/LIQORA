@@ -29,8 +29,31 @@ export {
 } from './types.js';
 export { buildChartOverlays, onCandleClosed, projectAnalysisAsOf } from './engine.js';
 export { buildMtfHtfStructures, computeMtfConfluence } from './confluence.js';
-export { detectAndGradeSetups } from './grading.js';
+export {
+  collectCandidatePois,
+  detectAndGradeSetups,
+  resolveSetupTradePlan,
+  trackSetupLifecycle,
+  type CandidatePoi,
+  type SetupTradePlan,
+} from './grading.js';
 export { classifyNyTimestamp, detectKillzonesAndReferenceLevels } from './killzones.js';
+export {
+  SMC_ICT_BASELINE_RULE_AST,
+  SMC_ICT_BASELINE_STRATEGY_DSL_SPEC,
+  type StrategyVersionWithAst,
+} from './strategy-preset.js';
+export {
+  computeStrategyHash,
+  formatRuleAstNodePlainEnglish,
+  formatStrategyAstSummary,
+  validateRuleAstNode,
+  validateStrategyAst,
+} from './strategy-validator.js';
+export {
+  evaluateStrategyAstOnAnalysis,
+  evaluateStrategyAstOnCandles,
+} from './strategy-evaluator.js';
 export {
   INTERNAL_PRICE_SCALE,
   canonicalizeJson,
