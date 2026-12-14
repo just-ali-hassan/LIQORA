@@ -1,0 +1,63 @@
+{
+  "name": "simultaneous-sl-tp",
+  "description": "Conservative intra-bar conflict fixture where a single 1h candle spans both SL and TP; verifies SL-first default and deterministic sub-bar TP-first override.",
+  "symbol": "TESTUSD",
+  "tf": "1h",
+  "entryOrder": {
+    "side": "BUY",
+    "entryPrice": "100.00",
+    "slPrice": "98.00",
+    "tpPrice": "105.00",
+    "qty": "10.0000"
+  },
+  "candles": [
+    {
+      "openTimeUtcMs": 1773050400000,
+      "closeTimeUtcMs": 1773054000000,
+      "open": "101.00",
+      "high": "101.50",
+      "low": "99.80",
+      "close": "100.60",
+      "volume": "500.00",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1773054000000,
+      "closeTimeUtcMs": 1773057600000,
+      "open": "100.60",
+      "high": "106.00",
+      "low": "97.00",
+      "close": "102.00",
+      "volume": "1200.00",
+      "isClosed": true
+    }
+  ],
+  "subBars15mTpFirst": [
+    {
+      "openTimeUtcMs": 1773054000000,
+      "closeTimeUtcMs": 1773054900000,
+      "open": "100.60",
+      "high": "105.50",
+      "low": "100.40",
+      "close": "104.80",
+      "volume": "400.00",
+      "isClosed": true
+    },
+    {
+      "openTimeUtcMs": 1773054900000,
+      "closeTimeUtcMs": 1773055800000,
+      "open": "104.80",
+      "high": "106.00",
+      "low": "97.00",
+      "close": "102.00",
+      "volume": "800.00",
+      "isClosed": true
+    }
+  ],
+  "expected": {
+    "defaultWithoutSubBarsCloseReason": "SL",
+    "defaultWithoutSubBarsExitPrice": "98.00",
+    "withTpFirstSubBarsCloseReason": "TP",
+    "withTpFirstSubBarsExitPrice": "105.00"
+  }
+}
