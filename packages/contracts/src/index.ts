@@ -13,3 +13,4 @@ export * from './ai.js';
 export * from './strategy-dsl.js';
 export * from './backtest-paper.js';
 export * from './journal-alerts.js';
+export * from './risk-execution.js';

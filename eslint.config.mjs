@@ -60,7 +60,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/analysis-engine/**/*.ts', 'packages/ai-layer/**/*.ts'],
+    files: [
+      'packages/analysis-engine/**/*.ts',
+      'packages/ai-layer/**/*.ts',
+      'packages/risk-engine/**/*.ts',
+    ],
     rules: {
       'no-restricted-properties': [
         'error',
