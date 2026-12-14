@@ -15,6 +15,8 @@ import {
   UtcMsSchema,
 } from './common.js';
 import { CandleSchema } from './market.js';
+import { DataProvenanceSchema } from './provenance.js';
+import { RiskScopeSchema } from './safety.js';
 import { AstSetupEvaluationSchema } from './strategy-dsl.js';
 
 export const BACKTEST_ENGINE_VERSION = '1.0.0' as const;
@@ -296,8 +298,14 @@ export type BacktestResult = z.infer<typeof BacktestResultSchema>;
 
 export const BacktestRunSummarySchema = z.object({
   id: UlidSchema,
+  mode: PaperTradingModeSchema,
+  strategyId: UlidSchema,
   strategyVersionId: UlidSchema,
+  strategyVersion: z.number().int().min(1),
+  strategyHash: z.string().regex(/^[0-9a-f]{64}$/),
   provider: z.string().min(1),
+  isMock: z.boolean(),
+  provenance: DataProvenanceSchema,
   symbol: z.string().min(1),
   tf: TimeframeSchema,
   startUtcMs: UtcMsSchema,
@@ -324,10 +332,25 @@ export const BacktestRunSummarySchema = z.object({
 export type BacktestRunSummary = z.infer<typeof BacktestRunSummarySchema>;
 
 export const BacktestRunDetailSchema = BacktestRunSummarySchema.extend({
+  config: BacktestConfigSchema,
   metrics: BacktestMetricsSchema,
   equityCurve: z.array(BacktestEquityPointSchema),
+  trades: z.array(BacktestTradeRecordSchema),
 });
 export type BacktestRunDetail = z.infer<typeof BacktestRunDetailSchema>;
+
+export const BacktestRunsListResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  items: z.array(BacktestRunSummarySchema),
+});
+export type BacktestRunsListResponse = z.infer<typeof BacktestRunsListResponseSchema>;
+
+export const BacktestTradesListResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  backtestRunId: UlidSchema,
+  items: z.array(BacktestTradeRecordSchema),
+});
+export type BacktestTradesListResponse = z.infer<typeof BacktestTradesListResponseSchema>;
 
 /**
  * Isolated Paper Trading schemas (`PAPER_SIMULATED` mode, `API.md §5.7`, `DATABASE.md §6.4`).
@@ -446,9 +469,27 @@ export const PlacePaperOrderRequestSchema = z
   });
 export type PlacePaperOrderRequest = z.infer<typeof PlacePaperOrderRequestSchema>;
 
+export const PaperAccountResetRecordSchema = z.object({
+  id: UlidSchema,
+  accountId: UlidSchema,
+  mode: PaperTradingModeSchema,
+  previousBalance: DecimalStringSchema,
+  previousEquity: DecimalStringSchema,
+  newInitialBalance: DecimalStringSchema,
+  reason: z.string().min(1),
+  resetUtcMs: UtcMsSchema,
+});
+export type PaperAccountResetRecord = z.infer<typeof PaperAccountResetRecordSchema>;
+
+export const PaperAccountDetailSchema = PaperAccountSchema.extend({
+  resetHistory: z.array(PaperAccountResetRecordSchema),
+});
+export type PaperAccountDetail = z.infer<typeof PaperAccountDetailSchema>;
+
 export const PaperAccountResetRequestSchema = z
   .object({
     initialBalance: DecimalStringSchema.default('10000.00'),
+    reason: z.string().trim().min(1).max(300).optional(),
   })
   .strict();
 export type PaperAccountResetRequest = z.infer<typeof PaperAccountResetRequestSchema>;
@@ -484,6 +525,60 @@ export const PaperPositionIdParamsSchema = z.object({
   id: UlidSchema,
 });
 export type PaperPositionIdParams = z.infer<typeof PaperPositionIdParamsSchema>;
+
+export const PaperFillsQuerySchema = z.object({
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  symbol: z.string().trim().min(1).optional(),
+  orderId: UlidSchema.optional(),
+});
+export type PaperFillsQuery = z.infer<typeof PaperFillsQuerySchema>;
+
+export const PaperLedgerWsDeltaSchema = z.object({
+  mode: PaperTradingModeSchema,
+  account: PaperAccountSchema,
+  openOrders: z.array(PaperOrderSchema),
+  openPositions: z.array(PaperPositionSchema),
+  recentFills: z.array(PaperFillSchema).optional(),
+  asOfUtcMs: UtcMsSchema,
+});
+export type PaperLedgerWsDelta = z.infer<typeof PaperLedgerWsDeltaSchema>;
+
+export const RiskPreviewRequestSchema = z
+  .object({
+    scope: RiskScopeSchema.default('PAPER'),
+    symbol: z.string().trim().min(1).max(32),
+    side: PaperOrderSideSchema,
+    orderType: PaperOrderTypeSchema,
+    qty: DecimalStringSchema.optional(),
+    riskPct: z.number().finite().min(0.1).max(5).optional(),
+    entryPrice: DecimalStringSchema,
+    slPrice: DecimalStringSchema,
+    tpPrice: DecimalStringSchema,
+  })
+  .strict();
+export type RiskPreviewRequest = z.infer<typeof RiskPreviewRequestSchema>;
+
+export const RiskPreviewCheckSchema = z.object({
+  rule: z.string().min(1),
+  passed: z.boolean(),
+  actual: z.string(),
+  limit: z.string(),
+});
+export type RiskPreviewCheck = z.infer<typeof RiskPreviewCheckSchema>;
+
+export const RiskPreviewResponseSchema = z.object({
+  scope: RiskScopeSchema,
+  mode: PaperTradingModeSchema,
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  recommendedQty: DecimalStringSchema,
+  riskAmount: DecimalStringSchema,
+  riskPct: z.number().finite(),
+  projectedOpenRiskPct: z.number().finite(),
+  rrRatio: z.number().finite(),
+  checks: z.array(RiskPreviewCheckSchema),
+});
+export type RiskPreviewResponse = z.infer<typeof RiskPreviewResponseSchema>;
 
 /**
  * Bar-by-Bar Replay Session contracts (`API.md §5.6`, `FEATURE_DEVELOPMENT.md §6.5`).
@@ -529,6 +624,8 @@ export type ReplaySessionIdParams = z.infer<typeof ReplaySessionIdParamsSchema>;
 
 export const ReplayStepSnapshotSchema = z.object({
   sessionId: z.string().min(1).optional(),
+  mode: PaperTradingModeSchema.optional(),
+  provenance: DataProvenanceSchema.optional(),
   barIndex: z.number().int().nonnegative(),
   totalBars: z.number().int().positive(),
   candle: CandleSchema,
@@ -552,6 +649,8 @@ export type ReplayStepSnapshot = z.infer<typeof ReplayStepSnapshotSchema>;
 
 export const ReplaySessionStateSchema = z.object({
   id: z.string().min(1),
+  mode: PaperTradingModeSchema.optional(),
+  provenance: DataProvenanceSchema.optional(),
   paperAccountId: z.string().min(1),
   symbol: z.string().min(1),
   tf: TimeframeSchema,

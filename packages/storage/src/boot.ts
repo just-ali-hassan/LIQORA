@@ -13,8 +13,10 @@ import {
 import { AiExplanationRepo } from './repos/ai-explanation-repo.js';
 import { AnalysisRepo } from './repos/analysis-repo.js';
 import { AuditRepo } from './repos/audit-repo.js';
+import { BacktestRepo } from './repos/backtest-repo.js';
 import { CandlesRepo } from './repos/candles-repo.js';
 import { InstrumentsRepo } from './repos/instruments-repo.js';
+import { PaperTradingRepo } from './repos/paper-trading-repo.js';
 import { RiskStateRepo } from './repos/risk-state-repo.js';
 import { SettingsRepo } from './repos/settings-repo.js';
 import { StrategyRepo } from './repos/strategy-repo.js';
@@ -60,6 +62,8 @@ export interface StorageRuntime {
     readonly analysis: AnalysisRepo;
     readonly strategies: StrategyRepo;
     readonly aiExplanations: AiExplanationRepo;
+    readonly backtests: BacktestRepo;
+    readonly paper: PaperTradingRepo;
   };
   quickCheck(): string;
   createBackup(destPath: string): Promise<string>;
@@ -202,6 +206,9 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
     analysisRepo.ensureDefaultBaselineStrategy();
     const strategyRepo = new StrategyRepo(conn.sqlite, auditRepo, clock);
     const aiExplanationsRepo = new AiExplanationRepo(conn.sqlite, auditRepo, clock);
+    const backtestRepo = new BacktestRepo(conn.sqlite, auditRepo, clock);
+    const paperTradingRepo = new PaperTradingRepo(conn.sqlite, auditRepo, clock);
+    paperTradingRepo.ensureDefaultAccount();
 
     return {
       dbPath: conn.dbPath,
@@ -222,6 +229,8 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
         analysis: analysisRepo,
         strategies: strategyRepo,
         aiExplanations: aiExplanationsRepo,
+        backtests: backtestRepo,
+        paper: paperTradingRepo,
       },
       quickCheck: () => runQuickCheck(conn.sqlite),
       createBackup: (destPath: string) => createOnlineBackup(conn.sqlite, destPath),

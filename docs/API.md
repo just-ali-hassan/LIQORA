@@ -72,7 +72,7 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 
 | Query Pattern | Parameters | Endpoints |
 | :--- | :--- | :--- |
-| **Opaque Cursor Pagination** | `cursor` (optional string), `limit` (`1..100`, default `50`) | `signals`, `audit`, `journal`, `backtests`, `backtests/:id/trades`, `paper/orders`, `live/orders`, `approvals` |
+| **Opaque Cursor Pagination** | `cursor` (optional string), `limit` (`1..100`, default `50`) | `signals`, `audit`, `journal`, `backtests`, `backtests/:id/trades`, `paper/orders`, `paper/fills`, `live/orders`, `approvals` |
 | **UTC Time-Range Query** | `fromUtcMs`, `toUtcMs`, `limit` (`1..1000`, default `500`) | `market/candles` |
 
 ### 2.4 Mandatory `Cache-Control` Policy
@@ -90,6 +90,8 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
   - `/api/v1/analysis/*`
   - `/api/v1/signals/*`
   - `/api/v1/strategies/*`
+  - `/api/v1/backtests/*`
+  - `/api/v1/replay/*`
   *(Ensures the PWA Service Worker never serves stale safety, risk, or order state.)*
 - **`GET /api/v1/attachments/:id`:** Returns `Cache-Control: private, max-age=3600`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`.
 
@@ -111,7 +113,8 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | :--- | :--- | :--- |
 | `POST /api/v1/auth/pin` | `5 req / 5 min` per IP | `429 RATE_LIMITED` + progressive lockout + audit event |
 | AI Triggers (`explain`, `translate`, `review`) | `10 req / min` | `429 RATE_LIMITED` (`Retry-After`) |
-| Order, Approval & Safety-Reducing Mutations | `20 req / min` | `429 RATE_LIMITED` |
+| Compute-Heavy Backtests (`POST /api/v1/backtests`) | `10 req / min` | `429 RATE_LIMITED` (`Retry-After`) |
+| Order, Approval & Safety-Reducing Mutations | `20 req / min` | `429 RATE_LIMITED` (`Retry-After`) |
 | `POST /api/v1/safety/emergency-stop` | **EXEMPT (Unlimited)** | Never throttled—kill switch always executes immediately |
 | General Read Routes | `120 req / min` | `429 RATE_LIMITED` |
 
@@ -218,19 +221,21 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | `GET /api/v1/backtests/:id` | P6 | `no-store` | Full metrics, `datasetHash`, `costModel`, and grade breakdown. |
 | `GET /api/v1/backtests/:id/trades` | P6 | `no-store` | Cursor-paginated `backtest_trades`. |
 | `POST /api/v1/replay/sessions` | P6 | `no-store` | Creates isolated Bar-by-Bar Replay bound strictly to `paper_accounts (is_replay = 1)`. |
+| `GET /api/v1/replay/sessions/:id` | P6 | `no-store` | Returns persisted Bar-by-Bar Replay session state & latest snapshot. |
 | `POST /api/v1/replay/sessions/:id/step` | P6 | `no-store` | Advances `1` or `N` closed bars and emits deterministic overlays/signals. |
 
 ### 5.7 Physically Isolated Paper Trading (`/api/v1/paper/*`, Phase 6)
 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
-| `GET /api/v1/paper/account` | P6 | `no-store` | Returns virtual balance, equity, open risk, and Paper Tilt status. |
-| `POST /api/v1/paper/account/reset` | P6 | `no-store` | Resets virtual account funds (audited). |
+| `GET /api/v1/paper/account` | P6 | `no-store` | Returns `PAPER_SIMULATED` virtual balance, equity, open risk, reset history, and Paper Tilt status. |
+| `POST /api/v1/paper/account/reset` | P6 | `no-store` | Resets virtual account funds cleanly while preserving E-Stop, replay, and live isolation (audited). |
 | `GET /api/v1/paper/orders` | P6 | `no-store` | Cursor-paginated `paper_orders`. |
 | `POST /api/v1/paper/orders` | P6 | `no-store` | Requires `Idempotency-Key`. Evaluates Risk Engine (`PAPER` scope) and routes strictly to `PaperExecutionAdapter`. |
-| `DELETE /api/v1/paper/orders/:id` | P6 | `no-store` | Cancels pending paper order. |
+| `DELETE /api/v1/paper/orders/:id` | P6 | `no-store` | Cancels pending paper order (audited). |
 | `GET /api/v1/paper/positions` | P6 | `no-store` | Lists open/closed `paper_positions`. |
-| `POST /api/v1/paper/positions/:id/close` | P6 | `no-store` | Simulates market close on paper position. |
+| `POST /api/v1/paper/positions/:id/close` | P6 | `no-store` | Simulates market close on paper position (audited). |
+| `GET /api/v1/paper/fills` | P6 | `no-store` | Cursor-paginated `paper_fills` history. |
 
 ### 5.8 Physically Isolated Live Execution (`/api/v1/live/*` & `/api/v1/approvals/*`, Phase 8–9)
 
@@ -412,6 +417,7 @@ During the HTTP Upgrade request for `GET /ws`:
 | `overlays:<symbol>:<tf>` | Per-view stream | Deterministic SMC/ICT overlays + `inputHash` + provenance |
 | `signals` | Global | Setup detections, deterministic grades, async AI rationale attachments |
 | `risk_state` | Global | Open exposure, daily/weekly loss, Tilt lock, Emergency Stop state |
+| `paper_ledger` | Global | `PAPER_SIMULATED` account, open orders, open positions, and recent fills |
 | `alerts` | Global | In-app toast + audio chime triggers |
 | `system_health` | Global | Watchdog status, per-symbol feed health, AI circuit breaker state |
 | `mode_state` | Global | Active operating mode, Auto-Trading gate, pending approval count |

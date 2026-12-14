@@ -4,12 +4,14 @@ import {
   DisarmEmergencyStopRequestSchema,
   EngageEmergencyStopRequestSchema,
   SafetyStateResponseSchema,
+  TiltOverrideRequestSchema,
   type Clock,
   type RiskScope,
 } from '@liqora/contracts';
 import type { StorageRuntime } from '@liqora/storage';
 import type { BackendConfig } from '../config.js';
 import type { LiqoraEventBus } from '../services/event-bus.js';
+import type { PaperService } from '../services/paper-service.js';
 import type { WsHub } from '../ws/hub.js';
 import { sendDomainError, sendSuccess } from './helpers.js';
 
@@ -19,6 +21,7 @@ export interface SafetyRouteDeps {
   storage: StorageRuntime;
   eventBus: LiqoraEventBus;
   wsHub: WsHub;
+  paperService?: PaperService;
 }
 
 export function registerSafetyRoutes(app: FastifyInstance, deps: SafetyRouteDeps): void {
@@ -145,6 +148,57 @@ export function registerSafetyRoutes(app: FastifyInstance, deps: SafetyRouteDeps
       emergencyStopEngaged: false,
     });
 
+    return sendSuccess(request, reply, deps.clock, safetyState);
+  });
+
+  typedApp.post('/api/v1/safety/tilt/override', async (request, reply) => {
+    const rawBody = (request.body ?? {}) as Record<string, unknown>;
+    if (rawBody['confirmationPhrase'] !== 'OVERRIDE_TILT') {
+      return sendDomainError(
+        request,
+        reply,
+        'CONFIRMATION_REQUIRED',
+        "Overriding Tilt Lock requires exact confirmationPhrase 'OVERRIDE_TILT'.",
+      );
+    }
+
+    const parsed = TiltOverrideRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return sendDomainError(
+        request,
+        reply,
+        'VALIDATION_ERROR',
+        'Tilt override requires scope and a reason of at least 10 characters.',
+        { issues: parsed.error.issues },
+      );
+    }
+
+    if (parsed.data.scope === 'LIVE' && !deps.config.liveTradingEnabled) {
+      return sendDomainError(
+        request,
+        reply,
+        'LIVE_LOCKED',
+        'Live tilt override is locked (LIVE_TRADING_ENABLED=false).',
+      );
+    }
+
+    if (deps.paperService) {
+      deps.paperService.overrideTilt(parsed.data.reason, {
+        source: 'api:safety:tilt-override',
+        correlationId: String(request.id),
+      });
+    } else {
+      deps.storage.repos.paper.overridePaperTilt({
+        reason: parsed.data.reason,
+        audit: {
+          source: 'api:safety:tilt-override',
+          correlationId: String(request.id),
+        },
+      });
+    }
+
+    const safetyState = buildSafetyState();
+    deps.wsHub.broadcastDelta('risk_state', safetyState);
     return sendSuccess(request, reply, deps.clock, safetyState);
   });
 }

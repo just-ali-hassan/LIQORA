@@ -30,14 +30,18 @@ import { createBackendLogger } from './logger.js';
 import { buildErrorEnvelope, registerSecurityHooks } from './plugins/security.js';
 import { registerAnalysisRoutes } from './routes/analysis.js';
 import { registerAuditRoutes } from './routes/audit.js';
+import { registerBacktestReplayRoutes } from './routes/backtest-replay.js';
 import { registerLiveStubRoutes } from './routes/live-stub.js';
 import { registerMarketRoutes } from './routes/market.js';
+import { registerPaperRoutes } from './routes/paper.js';
 import { registerSafetyRoutes } from './routes/safety.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerStrategyRoutes } from './routes/strategies.js';
 import { registerSystemRoutes } from './routes/system.js';
 import { AnalysisService } from './services/analysis-service.js';
+import { BacktestService } from './services/backtest-service.js';
 import { LiqoraEventBus } from './services/event-bus.js';
+import { PaperService } from './services/paper-service.js';
 import { SlidingWindowRateLimiter } from './services/rate-limiter.js';
 import { CandleRingBuffer } from './services/ring-buffer.js';
 import { WsHub } from './ws/hub.js';
@@ -80,6 +84,8 @@ export interface BackendAppHandle {
   readonly wsHub: WsHub;
   readonly analysisService: AnalysisService;
   readonly aiService: AiExplanationService;
+  readonly backtestService: BacktestService;
+  readonly paperService: PaperService;
   emitMockTick(): Promise<void>;
   close(): Promise<void>;
 }
@@ -240,7 +246,37 @@ export async function createBackendApp(
     windowMs: 60_000,
   });
 
+  const backtestRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 10,
+    windowMs: 60_000,
+  });
+
+  const paperMutationRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 20,
+    windowMs: 60_000,
+  });
+
   let watchlistSymbols: readonly string[] = [...STARTER_WATCHLIST_SYMBOLS];
+
+  const backtestService = new BacktestService({
+    clock,
+    storage,
+    marketAdapter,
+    eventBus,
+    getWatchlistSymbols: () => watchlistSymbols,
+  });
+
+  const paperService = new PaperService({
+    config,
+    clock,
+    storage,
+    marketAdapter,
+    eventBus,
+    wsHub,
+    getWatchlistSymbols: () => watchlistSymbols,
+  });
 
   const app = fastify({
     loggerInstance: logger,
@@ -344,6 +380,14 @@ export async function createBackendApp(
           candle,
         });
         if (candle.isClosed) {
+          try {
+            paperService.onClosedCandle(symbol, candle);
+          } catch (err) {
+            logger.warn(
+              { symbol, tf, error: err instanceof Error ? err.message : String(err) },
+              'Paper ledger tick evaluation failed on closed candle',
+            );
+          }
           void analysisService.onClosedCandle(symbol, tf, candle, provenance).catch((err) => {
             logger.warn(
               { symbol, tf, error: err instanceof Error ? err.message : String(err) },
@@ -418,6 +462,22 @@ export async function createBackendApp(
     storage,
     eventBus,
     wsHub,
+    paperService,
+  });
+
+  registerBacktestReplayRoutes(app, {
+    clock,
+    storage,
+    backtestService,
+    backtestRateLimiter,
+  });
+
+  registerPaperRoutes(app, {
+    config,
+    clock,
+    storage,
+    paperService,
+    paperMutationRateLimiter,
   });
 
   registerSettingsRoutes(app, {
@@ -485,6 +545,8 @@ export async function createBackendApp(
     wsHub,
     analysisService,
     aiService,
+    backtestService,
+    paperService,
     emitMockTick,
     close,
   };

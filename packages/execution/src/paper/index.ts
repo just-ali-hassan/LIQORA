@@ -1,7 +1,7 @@
 import type { ExecutionAdapter, ExecutionAdapterStatus } from '../types.js';
 
 /**
- * Isolated Paper Trading adapter stub (Phase 1A).
+ * Isolated Paper Trading adapter (`PAPER_SIMULATED`, Phase 6).
  * Physically separate from `execution/live`; never imports live execution modules.
  */
 export class PaperExecutionAdapter implements ExecutionAdapter {
@@ -9,10 +9,10 @@ export class PaperExecutionAdapter implements ExecutionAdapter {
 
   getStatus(): ExecutionAdapterStatus {
     return {
-      adapterId: 'paper-stub',
+      adapterId: 'paper-simulated',
       scope: 'PAPER',
-      enabled: false,
-      reason: 'Paper Trading activates in Phase 6 (Planned — Phase 6).',
+      enabled: true,
+      reason: 'Isolated PAPER_SIMULATED execution adapter active (Phase 6).',
     };
   }
 }

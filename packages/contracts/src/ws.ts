@@ -7,6 +7,7 @@ import { UtcMsSchema } from './common.js';
 export const WsGlobalTopicSchema = z.enum([
   'signals',
   'risk_state',
+  'paper_ledger',
   'alerts',
   'system_health',
   'mode_state',

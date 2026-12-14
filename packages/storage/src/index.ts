@@ -50,4 +50,30 @@ export {
   type StrategyRepoErrorCode,
   type UpdateStrategyRepoInput,
 } from './repos/strategy-repo.js';
+export {
+  BacktestRepo,
+  BacktestRepoError,
+  type BacktestAuditMeta,
+  type BacktestRepoErrorCode,
+  type ListBacktestRunsOptions,
+  type ListBacktestRunsResult,
+  type ListBacktestTradesOptions,
+  type ListBacktestTradesResult,
+  type SaveBacktestRunInput,
+} from './repos/backtest-repo.js';
+export {
+  DEFAULT_PAPER_ACCOUNT_ID,
+  PaperTradingRepo,
+  PaperTradingRepoError,
+  type CommitPaperLedgerTickInput,
+  type CommitPaperOrderCancelInput,
+  type CommitPaperOrderPlacementInput,
+  type CreateReplaySessionRecordInput,
+  type HydratedPaperLedgerSnapshot,
+  type PaperAuditMeta,
+  type PaperTradingRepoErrorCode,
+  type PersistedPaperPositionMeta,
+  type PersistedReplaySessionRecord,
+  type UpdateReplaySessionStepInput,
+} from './repos/paper-trading-repo.js';
 export * as storageSchema from './schema.js';

@@ -308,3 +308,296 @@ export const signalAiExplanations = sqliteTable(
     check('chk_signal_ai_explanations_latency', sql`${table.latencyMs} >= 0`),
   ],
 );
+
+export const backtestRuns = sqliteTable(
+  'backtest_runs',
+  {
+    id: text('id').primaryKey(),
+    strategyId: text('strategy_id')
+      .notNull()
+      .references(() => strategies.id),
+    strategyVersionId: text('strategy_version_id')
+      .notNull()
+      .references(() => strategyVersions.id),
+    strategyVersion: integer('strategy_version').notNull(),
+    strategyHash: text('strategy_hash').notNull(),
+    provider: text('provider').notNull(),
+    isMock: integer('is_mock').notNull().default(0),
+    symbol: text('symbol').notNull(),
+    tf: text('tf').notNull(),
+    startUtcMs: integer('start_utc_ms').notNull(),
+    endUtcMs: integer('end_utc_ms').notNull(),
+    datasetHash: text('dataset_hash').notNull(),
+    runHash: text('run_hash').notNull(),
+    configJson: text('config_json').notNull(),
+    costModelJson: text('cost_model_json').notNull(),
+    initialBalance: text('initial_balance').notNull(),
+    engineVersion: text('engine_version').notNull(),
+    tradeCount: integer('trade_count').notNull().default(0),
+    netPnl: text('net_pnl').notNull(),
+    netPnlPct: real('net_pnl_pct').notNull(),
+    winRate: real('win_rate').notNull(),
+    profitFactor: real('profit_factor').notNull(),
+    maxDrawdownPct: real('max_drawdown_pct').notNull(),
+    avgWin: text('avg_win').notNull(),
+    avgLoss: text('avg_loss').notNull(),
+    avgRr: real('avg_rr').notNull(),
+    gradeBreakdownJson: text('grade_breakdown_json').notNull(),
+    metricsJson: text('metrics_json').notNull(),
+    equityCurveJson: text('equity_curve_json').notNull(),
+    tradeLogJson: text('trade_log_json').notNull(),
+    status: text('status').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    completedUtcMs: integer('completed_utc_ms'),
+  },
+  (table) => [
+    index('idx_backtest_runs_created').on(table.createdUtcMs, table.id),
+    index('idx_backtest_runs_symbol_tf').on(table.symbol, table.tf, table.createdUtcMs),
+    check('chk_backtest_runs_strategy_version', sql`${table.strategyVersion} >= 1`),
+    check('chk_backtest_runs_is_mock', sql`${table.isMock} IN (0, 1)`),
+    check('chk_backtest_runs_tf', sql`${table.tf} IN ('15m','1h','4h','1D')`),
+    check('chk_backtest_runs_window', sql`${table.endUtcMs} > ${table.startUtcMs}`),
+    check('chk_backtest_runs_status', sql`${table.status} IN ('RUNNING','COMPLETED','FAILED')`),
+  ],
+);
+
+export const backtestTrades = sqliteTable(
+  'backtest_trades',
+  {
+    id: text('id').primaryKey(),
+    backtestRunId: text('backtest_run_id')
+      .notNull()
+      .references(() => backtestRuns.id, { onDelete: 'cascade' }),
+    tradeNumber: integer('trade_number').notNull(),
+    side: text('side').notNull(),
+    grade: text('grade').notNull(),
+    signalConfirmedAtUtc: integer('signal_confirmed_at_utc').notNull(),
+    entryUtcMs: integer('entry_utc_ms').notNull(),
+    exitUtcMs: integer('exit_utc_ms').notNull(),
+    entryPrice: text('entry_price').notNull(),
+    effectiveEntryPrice: text('effective_entry_price').notNull(),
+    slPrice: text('sl_price').notNull(),
+    tpPrice: text('tp_price').notNull(),
+    exitPrice: text('exit_price').notNull(),
+    effectiveExitPrice: text('effective_exit_price').notNull(),
+    qty: text('qty').notNull(),
+    riskAmount: text('risk_amount').notNull(),
+    fees: text('fees').notNull(),
+    slippage: text('slippage').notNull(),
+    grossPnl: text('gross_pnl').notNull(),
+    pnl: text('pnl').notNull(),
+    realizedRr: real('realized_rr').notNull(),
+    exitReason: text('exit_reason').notNull(),
+    evidenceJson: text('evidence_json').notNull(),
+  },
+  (table) => [
+    index('idx_backtest_trades_run').on(table.backtestRunId, table.entryUtcMs, table.tradeNumber),
+    check('chk_backtest_trades_side', sql`${table.side} IN ('BUY','SELL')`),
+    check('chk_backtest_trades_grade', sql`${table.grade} IN ('A+','A','B','SKIP')`),
+    check(
+      'chk_backtest_trades_exit_reason',
+      sql`${table.exitReason} IN ('TP','SL','INVALIDATION','END_OF_DATA')`,
+    ),
+  ],
+);
+
+export const paperAccounts = sqliteTable(
+  'paper_accounts',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    mode: text('mode').notNull().default('PAPER_SIMULATED'),
+    baseCurrency: text('base_currency').notNull().default('USDT'),
+    initialBalance: text('initial_balance').notNull(),
+    currentBalance: text('current_balance').notNull(),
+    equity: text('equity').notNull(),
+    unrealizedPnl: text('unrealized_pnl').notNull().default('0.00'),
+    realizedPnl: text('realized_pnl').notNull().default('0.00'),
+    usedMargin: text('used_margin').notNull().default('0.00'),
+    freeMargin: text('free_margin').notNull(),
+    openRiskAmount: text('open_risk_amount').notNull().default('0.00'),
+    openRiskPct: real('open_risk_pct').notNull().default(0),
+    consecutiveLosses: integer('consecutive_losses').notNull().default(0),
+    dailyRealizedPnl: text('daily_realized_pnl').notNull().default('0.00'),
+    dailyLossPct: real('daily_loss_pct').notNull().default(0),
+    dailyTradeCount: integer('daily_trade_count').notNull().default(0),
+    dailyWindowDateUtc: text('daily_window_date_utc').notNull(),
+    tiltLocked: integer('tilt_locked').notNull().default(0),
+    tiltLockReason: text('tilt_lock_reason'),
+    isReplay: integer('is_replay').notNull().default(0),
+    resetEpoch: integer('reset_epoch').notNull().default(0),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_paper_accounts_replay').on(table.isReplay, table.createdUtcMs),
+    check('chk_paper_accounts_mode', sql`${table.mode} = 'PAPER_SIMULATED'`),
+    check('chk_paper_accounts_tilt_locked', sql`${table.tiltLocked} IN (0, 1)`),
+    check('chk_paper_accounts_is_replay', sql`${table.isReplay} IN (0, 1)`),
+  ],
+);
+
+export const paperAccountResets = sqliteTable(
+  'paper_account_resets',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => paperAccounts.id),
+    previousBalance: text('previous_balance').notNull(),
+    previousEquity: text('previous_equity').notNull(),
+    newInitialBalance: text('new_initial_balance').notNull(),
+    reason: text('reason').notNull(),
+    resetUtcMs: integer('reset_utc_ms').notNull(),
+  },
+  (table) => [index('idx_paper_account_resets_account').on(table.accountId, table.resetUtcMs)],
+);
+
+export const paperOrders = sqliteTable(
+  'paper_orders',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => paperAccounts.id),
+    resetEpoch: integer('reset_epoch').notNull().default(0),
+    clientOrderId: text('client_order_id').notNull().unique(),
+    signalId: text('signal_id').references(() => signals.id),
+    strategyVersionId: text('strategy_version_id')
+      .notNull()
+      .references(() => strategyVersions.id),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    orderType: text('order_type').notNull(),
+    qty: text('qty').notNull(),
+    entryPrice: text('entry_price').notNull(),
+    slPrice: text('sl_price').notNull(),
+    tpPrice: text('tp_price').notNull(),
+    invalidationPrice: text('invalidation_price'),
+    status: text('status').notNull(),
+    sourceContext: text('source_context').notNull(),
+    filledQty: text('filled_qty').notNull().default('0'),
+    avgFillPrice: text('avg_fill_price'),
+    rejectReason: text('reject_reason'),
+    payloadHash: text('payload_hash').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_paper_orders_account').on(table.accountId, table.createdUtcMs, table.id),
+    check('chk_paper_orders_side', sql`${table.side} IN ('BUY','SELL')`),
+    check('chk_paper_orders_type', sql`${table.orderType} IN ('MARKET','LIMIT','STOP')`),
+    check(
+      'chk_paper_orders_status',
+      sql`${table.status} IN ('PENDING','FILLED','PARTIALLY_FILLED','CANCELLED','REJECTED')`,
+    ),
+    check('chk_paper_orders_context', sql`${table.sourceContext} IN ('PAPER','REPLAY')`),
+  ],
+);
+
+export const paperPositions = sqliteTable(
+  'paper_positions',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => paperAccounts.id),
+    resetEpoch: integer('reset_epoch').notNull().default(0),
+    entryOrderId: text('entry_order_id')
+      .notNull()
+      .references(() => paperOrders.id),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    qty: text('qty').notNull(),
+    rawEntryPrice: text('raw_entry_price').notNull(),
+    avgEntryPrice: text('avg_entry_price').notNull(),
+    slPrice: text('sl_price').notNull(),
+    tpPrice: text('tp_price').notNull(),
+    invalidationPrice: text('invalidation_price'),
+    riskAmount: text('risk_amount').notNull(),
+    riskPct: real('risk_pct').notNull(),
+    marginUsed: text('margin_used').notNull().default('0.00'),
+    entryFee: text('entry_fee').notNull().default('0.00'),
+    entrySlippage: text('entry_slippage').notNull().default('0.00'),
+    unrealizedPnl: text('unrealized_pnl').notNull().default('0.00'),
+    realizedPnl: text('realized_pnl').notNull().default('0.00'),
+    feesPaid: text('fees_paid').notNull().default('0.00'),
+    slippagePaid: text('slippage_paid').notNull().default('0.00'),
+    status: text('status').notNull(),
+    closeReason: text('close_reason'),
+    exitPrice: text('exit_price'),
+    effectiveExitPrice: text('effective_exit_price'),
+    realizedRr: real('realized_rr'),
+    openedUtcMs: integer('opened_utc_ms').notNull(),
+    closedUtcMs: integer('closed_utc_ms'),
+  },
+  (table) => [
+    index('idx_paper_positions_open').on(table.accountId, table.status),
+    check('chk_paper_positions_side', sql`${table.side} IN ('LONG','SHORT')`),
+    check('chk_paper_positions_status', sql`${table.status} IN ('OPEN','CLOSED')`),
+  ],
+);
+
+export const paperFills = sqliteTable(
+  'paper_fills',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => paperAccounts.id),
+    resetEpoch: integer('reset_epoch').notNull().default(0),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => paperOrders.id),
+    positionId: text('position_id')
+      .notNull()
+      .references(() => paperPositions.id),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    price: text('price').notNull(),
+    qty: text('qty').notNull(),
+    fee: text('fee').notNull(),
+    slippage: text('slippage').notNull(),
+    isExit: integer('is_exit').notNull().default(0),
+    filledUtcMs: integer('filled_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_paper_fills_account').on(table.accountId, table.filledUtcMs, table.id),
+    check('chk_paper_fills_side', sql`${table.side} IN ('BUY','SELL')`),
+    check('chk_paper_fills_is_exit', sql`${table.isExit} IN (0, 1)`),
+  ],
+);
+
+export const replaySessions = sqliteTable(
+  'replay_sessions',
+  {
+    id: text('id').primaryKey(),
+    paperAccountId: text('paper_account_id')
+      .notNull()
+      .references(() => paperAccounts.id),
+    strategyVersionId: text('strategy_version_id')
+      .notNull()
+      .references(() => strategyVersions.id),
+    provider: text('provider').notNull(),
+    isMock: integer('is_mock').notNull().default(0),
+    symbol: text('symbol').notNull(),
+    tf: text('tf').notNull(),
+    startUtcMs: integer('start_utc_ms').notNull(),
+    endUtcMs: integer('end_utc_ms').notNull(),
+    currentBarIndex: integer('current_bar_index').notNull().default(-1),
+    totalBars: integer('total_bars').notNull().default(0),
+    status: text('status').notNull(),
+    configJson: text('config_json').notNull(),
+    runHash: text('run_hash').notNull(),
+    lastSnapshotJson: text('last_snapshot_json'),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_replay_sessions_created').on(table.createdUtcMs, table.id),
+    check('chk_replay_sessions_is_mock', sql`${table.isMock} IN (0, 1)`),
+    check('chk_replay_sessions_tf', sql`${table.tf} IN ('15m','1h','4h','1D')`),
+    check('chk_replay_sessions_window', sql`${table.endUtcMs} > ${table.startUtcMs}`),
+    check('chk_replay_sessions_status', sql`${table.status} IN ('ACTIVE','PAUSED','COMPLETED')`),
+  ],
+);

@@ -291,13 +291,19 @@ Persists deterministic analysis step snapshots (overlays, MTF confluence, refere
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `strategy_id` | `TEXT` | `NOT NULL REFERENCES strategies(id)` | Parent strategy |
 | `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Exact strategy snapshot |
-| `provider` | `TEXT` | `NOT NULL` | Verified provider |
+| `strategy_version` | `INTEGER` | `NOT NULL, CHECK(strategy_version >= 1)` | Strategy version number |
+| `strategy_hash` | `TEXT` | `NOT NULL` | Canonical `SHA-256` of strategy params + Rule AST |
+| `provider` | `TEXT` | `NOT NULL` | Source provider (`binance-public`, `mock-seeded`, etc.) |
+| `is_mock` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_mock IN (0,1))` | Explicit mock provenance flag |
 | `symbol` | `TEXT` | `NOT NULL` | Tested symbol |
 | `tf` | `TEXT` | `NOT NULL, CHECK(tf IN ('15m','1h','4h','1D'))` | Tested timeframe |
 | `start_utc_ms` | `INTEGER` | `NOT NULL` | Window start |
 | `end_utc_ms` | `INTEGER` | `NOT NULL, CHECK(end_utc_ms > start_utc_ms)` | Window end |
 | `dataset_hash` | `TEXT` | `NOT NULL` | `SHA-256` of exact candle slice for reproducibility |
+| `run_hash` | `TEXT` | `NOT NULL` | Canonical `SHA-256` over config, equity curve, and trades |
+| `config_json` | `TEXT` | `NOT NULL` | Canonical JSON backtest config |
 | `cost_model_json` | `TEXT` | `NOT NULL` | Spread, commission/fees, slippage model |
 | `initial_balance` | `TEXT` | `NOT NULL` | Canonical decimal starting equity |
 | `engine_version` | `TEXT` | `NOT NULL` | Backtester semver |
@@ -311,6 +317,9 @@ Persists deterministic analysis step snapshots (overlays, MTF confluence, refere
 | `avg_loss` | `TEXT` | `NOT NULL` | Canonical decimal average loss |
 | `avg_rr` | `REAL` | `NOT NULL` | Average realized R:R |
 | `grade_breakdown_json` | `TEXT` | `NOT NULL` | Metrics grouped by `A+`, `A`, `B` |
+| `metrics_json` | `TEXT` | `NOT NULL` | Full Zod-validated `BacktestMetrics` JSON |
+| `equity_curve_json` | `TEXT` | `NOT NULL` | Per-bar equity curve JSON |
+| `trade_log_json` | `TEXT` | `NOT NULL` | Serialized `BacktestTradeRecord[]` JSON |
 | `status` | `TEXT` | `NOT NULL, CHECK(status IN ('RUNNING','COMPLETED','FAILED'))` | Run lifecycle |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Start timestamp |
 | `completed_utc_ms` | `INTEGER` | `NULL` | Completion timestamp |
@@ -321,17 +330,23 @@ Persists deterministic analysis step snapshots (overlays, MTF confluence, refere
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
 | `backtest_run_id` | `TEXT` | `NOT NULL REFERENCES backtest_runs(id) ON DELETE CASCADE` | Parent run |
+| `trade_number` | `INTEGER` | `NOT NULL` | Sequential 1-based trade index |
 | `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Trade direction |
 | `grade` | `TEXT` | `NOT NULL, CHECK(grade IN ('A+','A','B','SKIP'))` | Deterministic Setup Grade |
+| `signal_confirmed_at_utc` | `INTEGER` | `NOT NULL` | Setup confirmation bar UTC ms |
 | `entry_utc_ms` | `INTEGER` | `NOT NULL` | Simulated entry bar time |
 | `exit_utc_ms` | `INTEGER` | `NOT NULL` | Simulated exit bar time |
-| `entry_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `entry_price` | `TEXT` | `NOT NULL` | Raw entry price |
+| `effective_entry_price` | `TEXT` | `NOT NULL` | Spread + slippage adjusted entry price |
 | `sl_price` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `tp_price` | `TEXT` | `NOT NULL` | Canonical decimal |
-| `exit_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `exit_price` | `TEXT` | `NOT NULL` | Raw exit price |
+| `effective_exit_price` | `TEXT` | `NOT NULL` | Spread + slippage adjusted exit price |
 | `qty` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `risk_amount` | `TEXT` | `NOT NULL` | Dollar risk at entry |
 | `fees` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `slippage` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `gross_pnl` | `TEXT` | `NOT NULL` | Gross trade PnL before fees/slippage |
 | `pnl` | `TEXT` | `NOT NULL` | Net trade PnL |
 | `realized_rr` | `REAL` | `NOT NULL` | Realized R:R |
 | `exit_reason` | `TEXT` | `NOT NULL, CHECK(exit_reason IN ('TP','SL','INVALIDATION','END_OF_DATA'))` | Exit trigger |
@@ -341,9 +356,9 @@ Persists deterministic analysis step snapshots (overlays, MTF confluence, refere
 
 ---
 
-### 6.4 Physically Isolated Paper Trading Family (`paper_*`)
+### 6.4 Physically Isolated Paper Trading Family (`paper_*` & `replay_sessions`)
 
-These four tables store virtual paper trading and Bar-by-Bar Replay execution. They have **zero foreign keys or shared storage** with `live_*` tables.
+These six tables store virtual `PAPER_SIMULATED` trading, reset history, and Bar-by-Bar Replay execution. They have **zero foreign keys or shared storage** with `live_*` tables.
 
 #### `paper_accounts`
 
@@ -351,13 +366,40 @@ These four tables store virtual paper trading and Bar-by-Bar Replay execution. T
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
 | `name` | `TEXT` | `NOT NULL` | Account label (e.g., `Default Paper`, `Replay Session`) |
+| `mode` | `TEXT` | `NOT NULL DEFAULT 'PAPER_SIMULATED' CHECK(mode = 'PAPER_SIMULATED')` | Isolated simulation mode stamp |
 | `base_currency` | `TEXT` | `NOT NULL DEFAULT 'USDT'` | Quote currency |
 | `initial_balance` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `current_balance` | `TEXT` | `NOT NULL` | Realized virtual cash balance |
 | `equity` | `TEXT` | `NOT NULL` | Balance + unrealized PnL |
+| `unrealized_pnl` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Open unrealized PnL |
+| `realized_pnl` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Epoch realized PnL |
+| `used_margin` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Margin locked by open positions |
+| `free_margin` | `TEXT` | `NOT NULL` | Available margin |
+| `open_risk_amount` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Aggregate open risk `$` |
+| `open_risk_pct` | `REAL` | `NOT NULL DEFAULT 0` | Aggregate open risk `%` |
+| `consecutive_losses` | `INTEGER` | `NOT NULL DEFAULT 0` | Paper consecutive SL counter |
+| `daily_realized_pnl` | `TEXT` | `NOT NULL DEFAULT '0.00'` | UTC daily realized PnL |
+| `daily_loss_pct` | `REAL` | `NOT NULL DEFAULT 0` | UTC daily loss `%` |
+| `daily_trade_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Daily paper trades opened |
+| `daily_window_date_utc` | `TEXT` | `NOT NULL` | `YYYY-MM-DD` UTC key |
+| `tilt_locked` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(tilt_locked IN (0,1))` | Paper Tilt lock flag |
+| `tilt_lock_reason` | `TEXT` | `NULL` | Tilt lock reason |
 | `is_replay` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_replay IN (0,1))` | Separates Bar-by-Bar Replay accounts |
+| `reset_epoch` | `INTEGER` | `NOT NULL DEFAULT 0` | Monotonic reset epoch for clean ledger isolation |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
 | `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last balance update |
+
+#### `paper_account_resets`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `account_id` | `TEXT` | `NOT NULL REFERENCES paper_accounts(id)` | Paper account |
+| `previous_balance` | `TEXT` | `NOT NULL` | Balance prior to reset |
+| `previous_equity` | `TEXT` | `NOT NULL` | Equity prior to reset |
+| `new_initial_balance` | `TEXT` | `NOT NULL` | New reset starting balance |
+| `reason` | `TEXT` | `NOT NULL` | Reset reason |
+| `reset_utc_ms` | `INTEGER` | `NOT NULL` | Reset timestamp |
 
 #### `paper_orders`
 
@@ -365,6 +407,7 @@ These four tables store virtual paper trading and Bar-by-Bar Replay execution. T
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
 | `account_id` | `TEXT` | `NOT NULL REFERENCES paper_accounts(id)` | Paper account |
+| `reset_epoch` | `INTEGER` | `NOT NULL DEFAULT 0` | Active reset epoch |
 | `client_order_id` | `TEXT` | `UNIQUE NOT NULL` | `lq-<ULID>` idempotency key |
 | `signal_id` | `TEXT` | `NULL REFERENCES signals(id)` | Originating setup |
 | `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Rule snapshot |
@@ -375,8 +418,13 @@ These four tables store virtual paper trading and Bar-by-Bar Replay execution. T
 | `entry_price` | `TEXT` | `NOT NULL` | Requested entry |
 | `sl_price` | `TEXT` | `NOT NULL` | Required SL |
 | `tp_price` | `TEXT` | `NOT NULL` | Required TP |
+| `invalidation_price` | `TEXT` | `NULL` | Optional structural invalidation price |
 | `status` | `TEXT` | `NOT NULL, CHECK(status IN ('PENDING','FILLED','PARTIALLY_FILLED','CANCELLED','REJECTED'))` | Simulated status |
 | `source_context` | `TEXT` | `NOT NULL, CHECK(source_context IN ('PAPER','REPLAY'))` | Originates from paper or replay |
+| `filled_qty` | `TEXT` | `NOT NULL DEFAULT '0'` | Filled quantity |
+| `avg_fill_price` | `TEXT` | `NULL` | Spread/slippage-adjusted fill price |
+| `reject_reason` | `TEXT` | `NULL` | Rejection detail |
+| `payload_hash` | `TEXT` | `NOT NULL` | Canonical SHA-256 for `Idempotency-Key` conflict detection |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Created timestamp |
 | `updated_utc_ms` | `INTEGER` | `NOT NULL` | Updated timestamp |
 
@@ -386,17 +434,30 @@ These four tables store virtual paper trading and Bar-by-Bar Replay execution. T
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
 | `account_id` | `TEXT` | `NOT NULL REFERENCES paper_accounts(id)` | Paper account |
+| `reset_epoch` | `INTEGER` | `NOT NULL DEFAULT 0` | Active reset epoch |
 | `entry_order_id` | `TEXT` | `NOT NULL REFERENCES paper_orders(id)` | Opening order |
 | `symbol` | `TEXT` | `NOT NULL` | Symbol |
 | `side` | `TEXT` | `NOT NULL, CHECK(side IN ('LONG','SHORT'))` | Position direction |
 | `qty` | `TEXT` | `NOT NULL` | Open/closed size |
-| `avg_entry_price` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `raw_entry_price` | `TEXT` | `NOT NULL` | Raw entry trigger price |
+| `avg_entry_price` | `TEXT` | `NOT NULL` | Effective entry price |
 | `sl_price` | `TEXT` | `NOT NULL` | Stop loss |
 | `tp_price` | `TEXT` | `NOT NULL` | Take profit |
+| `invalidation_price` | `TEXT` | `NULL` | Optional invalidation level |
 | `risk_amount` | `TEXT` | `NOT NULL` | Dollar risk at entry |
 | `risk_pct` | `REAL` | `NOT NULL` | Equity % risked |
+| `margin_used` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Margin reserved |
+| `entry_fee` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Entry fee |
+| `entry_slippage` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Entry slippage |
+| `unrealized_pnl` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Mark-to-market unrealized PnL |
+| `realized_pnl` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Net realized PnL after fees |
+| `fees_paid` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Total fees paid |
+| `slippage_paid` | `TEXT` | `NOT NULL DEFAULT '0.00'` | Total slippage paid |
 | `status` | `TEXT` | `NOT NULL, CHECK(status IN ('OPEN','CLOSED'))` | Lifecycle |
-| `realized_pnl` | `TEXT` | `NOT NULL DEFAULT '0'` | Net realized PnL after fees |
+| `close_reason` | `TEXT` | `NULL` | `TP` \| `SL` \| `INVALIDATION` \| `MANUAL` \| `LIQUIDATION` \| `END_OF_DATA` |
+| `exit_price` | `TEXT` | `NULL` | Raw exit price |
+| `effective_exit_price` | `TEXT` | `NULL` | Cost-adjusted exit price |
+| `realized_rr` | `REAL` | `NULL` | Realized R:R |
 | `opened_utc_ms` | `INTEGER` | `NOT NULL` | Open time |
 | `closed_utc_ms` | `INTEGER` | `NULL` | Close time |
 
@@ -407,12 +468,40 @@ These four tables store virtual paper trading and Bar-by-Bar Replay execution. T
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `account_id` | `TEXT` | `NOT NULL REFERENCES paper_accounts(id)` | Paper account |
+| `reset_epoch` | `INTEGER` | `NOT NULL DEFAULT 0` | Active reset epoch |
 | `order_id` | `TEXT` | `NOT NULL REFERENCES paper_orders(id)` | Parent paper order |
+| `position_id` | `TEXT` | `NOT NULL REFERENCES paper_positions(id)` | Associated position |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Fill side |
 | `price` | `TEXT` | `NOT NULL` | Simulated fill price |
 | `qty` | `TEXT` | `NOT NULL` | Filled quantity |
 | `fee` | `TEXT` | `NOT NULL` | Simulated fee |
 | `slippage` | `TEXT` | `NOT NULL` | Simulated slippage |
+| `is_exit` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_exit IN (0,1))` | Entry vs exit fill |
 | `filled_utc_ms` | `INTEGER` | `NOT NULL` | Fill timestamp |
+
+#### `replay_sessions`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `paper_account_id` | `TEXT` | `NOT NULL REFERENCES paper_accounts(id)` | Isolated `is_replay = 1` paper account |
+| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Strategy snapshot |
+| `provider` | `TEXT` | `NOT NULL` | Candle source provider |
+| `is_mock` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(is_mock IN (0,1))` | Mock provenance flag |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `tf` | `TEXT` | `NOT NULL, CHECK(tf IN ('15m','1h','4h','1D'))` | Timeframe |
+| `start_utc_ms` | `INTEGER` | `NOT NULL` | Window start |
+| `end_utc_ms` | `INTEGER` | `NOT NULL, CHECK(end_utc_ms > start_utc_ms)` | Window end |
+| `current_bar_index` | `INTEGER` | `NOT NULL DEFAULT -1` | Latest stepped bar index |
+| `total_bars` | `INTEGER` | `NOT NULL DEFAULT 0` | Closed bars in window |
+| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('ACTIVE','PAUSED','COMPLETED'))` | Session lifecycle |
+| `config_json` | `TEXT` | `NOT NULL` | Canonical JSON `BacktestConfig` |
+| `run_hash` | `TEXT` | `NOT NULL` | Deterministic run hash |
+| `last_snapshot_json` | `TEXT` | `NULL` | Latest `ReplayStepSnapshot` JSON |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last step timestamp |
 
 ---
 
@@ -687,8 +776,8 @@ If an external actor alters or deletes a historical row, boot verification detec
 | `AnalysisRepo` | `strategies`, `strategy_versions`, `signals`, `analysis_snapshots` | Analysis Orchestrator |
 | `StrategyRepo` | `strategies`, `strategy_versions`, `audit_events` (append) | Strategy Builder CRUD, versioning, activation & clone |
 | `AiExplanationRepo` | `signal_ai_explanations`, `signals` (AI fields), `audit_events` (append) | AI Explanation API & narrative caching |
-| `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read) | Backtesting Engine |
-| `PaperTradingRepo` | `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills`, `risk_state (scope='PAPER')` | `PaperExecutionAdapter`, Replay |
+| `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read), `audit_events` (append) | Backtesting Engine |
+| `PaperTradingRepo` | `paper_accounts`, `paper_account_resets`, `paper_orders`, `paper_positions`, `paper_fills`, `replay_sessions`, `risk_state (scope='PAPER')`, `audit_events` (append) | `PaperExecutionAdapter`, Paper Service, Replay |
 | `LiveTradingRepo` | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills`, `risk_state (scope='LIVE')` | `LiveExecutionAdapter` & Approval Orchestrator **only** |
 | `JournalRepo` | `journal_entries`, `attachments` | Trade Journal service |
 | `AuditRepo` | `audit_events` (insert + read-only query) | Event Bus sync audit subscriber |
@@ -749,6 +838,6 @@ Combined with `dependency-cruiser` boundaries (`ARCHITECTURE.md §4`), Paper Tra
 | **Phase 3** | `strategies` (seed SMC/ICT baseline), `strategy_versions` (+ triggers), `signals`, `analysis_snapshots` |
 | **Phase 4** | `signal_ai_explanations` (keyed by `(signal_id, prompt_version)`) + `AiExplanationReady`/`AiDegraded` audit events |
 | **Phase 5** | Custom user `strategies` & `strategy_versions` rows via Strategy Builder |
-| **Phase 6** | `backtest_runs`, `backtest_trades`, `paper_accounts`, `paper_orders`, `paper_positions`, `paper_fills` |
+| **Phase 6** | `backtest_runs`, `backtest_trades`, `paper_accounts`, `paper_account_resets`, `paper_orders`, `paper_positions`, `paper_fills`, `replay_sessions` |
 | **Phase 7** | `journal_entries`, `attachments` (plus disk `attachments/YYYY/MM/`) |
 | **Phase 8** | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills` |

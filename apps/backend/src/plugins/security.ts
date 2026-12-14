@@ -21,6 +21,8 @@ const NO_STORE_PREFIXES = [
   '/api/v1/signals',
   '/api/v1/strategies',
   '/api/v1/analysis',
+  '/api/v1/backtests',
+  '/api/v1/replay',
 ] as const;
 
 export function buildErrorEnvelope(
