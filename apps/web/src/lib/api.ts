@@ -3,9 +3,23 @@ import {
   AiExplanationResultSchema,
   AnalysisSnapshotPayloadSchema,
   ApiErrorResponseSchema,
+  BacktestRunDetailSchema,
+  BacktestRunsListResponseSchema,
+  BacktestTradesListResponseSchema,
+  DataProvenanceSchema,
   MarketCandlesResponseSchema,
   MarketProviderInfoSchema,
   MarketSnapshotSchema,
+  PaperAccountDetailSchema,
+  PaperAccountSchema,
+  PaperFillSchema,
+  PaperOrderSchema,
+  PaperPositionSchema,
+  PaperTradingModeSchema,
+  ReplaySessionStateSchema,
+  ReplayStepSnapshotSchema,
+  RiskPreviewResponseSchema,
+  RiskStateSchema,
   SafetyStateResponseSchema,
   SettingRecordSchema,
   SettingsBundleResponseSchema,
@@ -23,13 +37,30 @@ import {
   z,
   type AiExplanationResult,
   type AnalysisSnapshotPayload,
+  type BacktestRunDetail,
+  type BacktestRunSummary,
+  type BacktestTradeRecord,
+  type ClientOrderId,
   type CloneStrategyRequest,
+  type ClosePaperPositionRequest,
+  type CreateBacktestRequest,
+  type CreateReplaySessionRequest,
   type CreateStrategyRequest,
   type CreateStrategyVersionRequest,
   type DataProvenance,
   type MarketCandlesResponse,
   type MarketProviderInfo,
   type MarketSnapshot,
+  type PaperAccountResetRequest,
+  type PaperFill,
+  type PaperOrder,
+  type PaperOrderStatus,
+  type PaperPosition,
+  type PaperPositionStatus,
+  type PlacePaperOrderRequest,
+  type ReplaySessionState,
+  type RiskPreviewRequest,
+  type RiskPreviewResponse,
   type SafetyStateResponse,
   type SettingRecord,
   type SettingsBundleResponse,
@@ -49,6 +80,7 @@ import {
   type ValidateStrategyResponse,
   type WatchlistItem,
 } from '@liqora/contracts';
+import { createClientOrderId } from './ulid.js';
 
 export class ApiClientError extends Error {
   readonly code: string;
@@ -390,4 +422,318 @@ export function explainSignal(
       }),
     },
   );
+}
+
+// ============================================================================
+// Phase 6 — Backtesting, Bar-by-Bar Replay & Isolated Paper Trading
+// ============================================================================
+
+export const ReplayStepResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  provenance: DataProvenanceSchema,
+  session: ReplaySessionStateSchema,
+  snapshots: z.array(ReplayStepSnapshotSchema),
+  latestSnapshot: ReplayStepSnapshotSchema,
+});
+export type ReplayStepResponse = z.infer<typeof ReplayStepResponseSchema>;
+
+export const PaperAccountWithRiskSchema = PaperAccountDetailSchema.extend({
+  riskState: RiskStateSchema,
+});
+export type PaperAccountWithRisk = z.infer<typeof PaperAccountWithRiskSchema>;
+
+export const PaperOrdersListResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  items: z.array(PaperOrderSchema),
+});
+
+export const PaperPositionsListResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  items: z.array(PaperPositionSchema),
+});
+
+export const PaperFillsListResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  items: z.array(PaperFillSchema),
+});
+
+export const PlacePaperOrderResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  idempotentReplay: z.boolean(),
+  order: PaperOrderSchema,
+  position: PaperPositionSchema.nullable(),
+  fill: PaperFillSchema.nullable(),
+  account: PaperAccountSchema,
+  provenance: DataProvenanceSchema,
+});
+export type PlacePaperOrderResponse = z.infer<typeof PlacePaperOrderResponseSchema>;
+
+export const CancelPaperOrderResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  order: PaperOrderSchema,
+  account: PaperAccountSchema,
+});
+export type CancelPaperOrderResponse = z.infer<typeof CancelPaperOrderResponseSchema>;
+
+export const ClosePaperPositionResponseSchema = z.object({
+  mode: PaperTradingModeSchema,
+  position: PaperPositionSchema,
+  fill: PaperFillSchema,
+  account: PaperAccountSchema,
+});
+export type ClosePaperPositionResponse = z.infer<typeof ClosePaperPositionResponseSchema>;
+
+export function createBacktestRun(payload: CreateBacktestRequest): Promise<BacktestRunDetail> {
+  return requestJson('/api/v1/backtests', BacktestRunDetailSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchBacktestRuns(
+  query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly symbol?: string;
+    readonly tf?: Timeframe;
+    readonly strategyVersionId?: string;
+  } = {},
+): Promise<{ readonly items: BacktestRunSummary[]; readonly nextCursor: string | null }> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.symbol !== undefined) {
+    params.set('symbol', query.symbol.toUpperCase());
+  }
+  if (query.tf !== undefined) {
+    params.set('tf', query.tf);
+  }
+  if (query.strategyVersionId !== undefined) {
+    params.set('strategyVersionId', query.strategyVersionId);
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/backtests?${qs}` : '/api/v1/backtests',
+    BacktestRunsListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function fetchBacktestRunDetail(id: string): Promise<BacktestRunDetail> {
+  return requestJson(`/api/v1/backtests/${encodeURIComponent(id)}`, BacktestRunDetailSchema);
+}
+
+export async function fetchBacktestTrades(
+  id: string,
+  query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly grade?: SetupGrade;
+  } = {},
+): Promise<{ readonly items: BacktestTradeRecord[]; readonly nextCursor: string | null }> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.grade !== undefined) {
+    params.set('grade', query.grade);
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0
+      ? `/api/v1/backtests/${encodeURIComponent(id)}/trades?${qs}`
+      : `/api/v1/backtests/${encodeURIComponent(id)}/trades`,
+    BacktestTradesListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function createReplaySession(
+  payload: CreateReplaySessionRequest,
+): Promise<ReplaySessionState> {
+  return requestJson('/api/v1/replay/sessions', ReplaySessionStateSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchReplaySession(id: string): Promise<ReplaySessionState> {
+  return requestJson(`/api/v1/replay/sessions/${encodeURIComponent(id)}`, ReplaySessionStateSchema);
+}
+
+export function stepReplaySession(id: string, steps = 1): Promise<ReplayStepResponse> {
+  return requestJson(
+    `/api/v1/replay/sessions/${encodeURIComponent(id)}/step`,
+    ReplayStepResponseSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({ steps }),
+    },
+  );
+}
+
+export function fetchPaperAccount(): Promise<PaperAccountWithRisk> {
+  return requestJson('/api/v1/paper/account', PaperAccountWithRiskSchema);
+}
+
+export function resetPaperAccount(
+  payload: PaperAccountResetRequest = { initialBalance: '10000.00' },
+): Promise<PaperAccountWithRisk> {
+  return requestJson('/api/v1/paper/account/reset', PaperAccountWithRiskSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchPaperOrders(
+  query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly status?: PaperOrderStatus;
+    readonly symbol?: string;
+  } = {},
+): Promise<{ readonly items: PaperOrder[]; readonly nextCursor: string | null }> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.status !== undefined) {
+    params.set('status', query.status);
+  }
+  if (query.symbol !== undefined) {
+    params.set('symbol', query.symbol.toUpperCase());
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/paper/orders?${qs}` : '/api/v1/paper/orders',
+    PaperOrdersListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function placePaperOrder(
+  payload: PlacePaperOrderRequest,
+  idempotencyKey: ClientOrderId = createClientOrderId(),
+): Promise<PlacePaperOrderResponse> {
+  return requestJson('/api/v1/paper/orders', PlacePaperOrderResponseSchema, {
+    method: 'POST',
+    headers: {
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function cancelPaperOrder(id: string): Promise<CancelPaperOrderResponse> {
+  return requestJson(
+    `/api/v1/paper/orders/${encodeURIComponent(id)}`,
+    CancelPaperOrderResponseSchema,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+export async function fetchPaperPositions(
+  query: {
+    readonly status?: PaperPositionStatus;
+    readonly symbol?: string;
+  } = {},
+): Promise<PaperPosition[]> {
+  const params = new URLSearchParams();
+  if (query.status !== undefined) {
+    params.set('status', query.status);
+  }
+  if (query.symbol !== undefined) {
+    params.set('symbol', query.symbol.toUpperCase());
+  }
+  const qs = params.toString();
+  const res = await requestJson(
+    qs.length > 0 ? `/api/v1/paper/positions?${qs}` : '/api/v1/paper/positions',
+    PaperPositionsListResponseSchema,
+  );
+  return res.items;
+}
+
+export function closePaperPosition(
+  id: string,
+  payload: ClosePaperPositionRequest = { reason: 'MANUAL' },
+): Promise<ClosePaperPositionResponse> {
+  return requestJson(
+    `/api/v1/paper/positions/${encodeURIComponent(id)}/close`,
+    ClosePaperPositionResponseSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function fetchPaperFills(
+  query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly symbol?: string;
+    readonly orderId?: string;
+  } = {},
+): Promise<{ readonly items: PaperFill[]; readonly nextCursor: string | null }> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.symbol !== undefined) {
+    params.set('symbol', query.symbol.toUpperCase());
+  }
+  if (query.orderId !== undefined) {
+    params.set('orderId', query.orderId);
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/paper/fills?${qs}` : '/api/v1/paper/fills',
+    PaperFillsListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function previewRisk(payload: RiskPreviewRequest): Promise<RiskPreviewResponse> {
+  return requestJson('/api/v1/risk/preview', RiskPreviewResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function overridePaperTilt(reason: string): Promise<SafetyStateResponse> {
+  return requestJson('/api/v1/safety/tilt/override', SafetyStateResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify({
+      scope: 'PAPER',
+      confirmationPhrase: 'OVERRIDE_TILT',
+      reason,
+    }),
+  });
 }

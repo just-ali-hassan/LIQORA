@@ -24,9 +24,9 @@ describe('@liqora/contracts Phase 6A backtest, replay & paper schemas', () => {
   const validClientOrderId = 'lq-01J00000000000000000000002';
   const hash64 = 'b'.repeat(64);
 
-  it('keeps BACKTEST_REPLAY_PAPER disabled until Slice 6C UI delivery', () => {
-    expect(FEATURE_FLAGS.BACKTEST_REPLAY_PAPER.enabled).toBe(false);
-    expect(FEATURE_FLAGS.BACKTEST_REPLAY_PAPER.plannedLabel).toBe('Planned — Phase 6');
+  it('activates BACKTEST_REPLAY_PAPER in Slice 6C UI delivery', () => {
+    expect(FEATURE_FLAGS.BACKTEST_REPLAY_PAPER.enabled).toBe(true);
+    expect(FEATURE_FLAGS.BACKTEST_REPLAY_PAPER.plannedLabel).toBe('Phase 6');
   });
 
   it('validates BacktestConfigSchema, CreateBacktestRequestSchema, and rejects inverted time windows', () => {

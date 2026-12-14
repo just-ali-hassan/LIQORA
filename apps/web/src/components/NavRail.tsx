@@ -74,7 +74,7 @@ export function NavRail() {
 
       <div className="px-1 text-center">
         <span className="tabular-nums text-[10px] font-semibold tracking-wider text-text-muted">
-          P5
+          P6
         </span>
       </div>
     </nav>

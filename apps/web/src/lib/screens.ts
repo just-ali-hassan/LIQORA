@@ -93,7 +93,7 @@ export const SCREENS: readonly ScreenDefinition[] = [
     label: 'Backtesting',
     mobileLabel: 'Backtest',
     phase: 6,
-    activeInPhase1: false,
+    activeInPhase1: true,
     plannedBadge: FEATURE_FLAGS.BACKTEST_REPLAY_PAPER.plannedLabel,
     summary:
       'Deterministic historical simulation with explicit spread, fee, and slippage modeling plus Bar-by-Bar Replay.',
@@ -109,7 +109,7 @@ export const SCREENS: readonly ScreenDefinition[] = [
     label: 'Paper Trading',
     mobileLabel: 'Paper',
     phase: 6,
-    activeInPhase1: false,
+    activeInPhase1: true,
     plannedBadge: FEATURE_FLAGS.BACKTEST_REPLAY_PAPER.plannedLabel,
     summary:
       'Physically isolated virtual trading environment with simulated order fills, virtual equity tracking, and Paper Tilt protection.',

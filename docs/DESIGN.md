@@ -239,8 +239,8 @@ Rendered outside all scroll containers at `z-index: 100` on every route and view
 | **Overview** | **Phase 2 (Active)** | Live operational dashboard: System & Safety Posture summary, 6-symbol Watchlist Market Snapshot cards (`BINANCE PUBLIC` vs `MOCK DATA`), and Feed Health & Persistence Diagnostics (`candles` cache, last backfill, throttler headroom) |
 | **Signal Details** | **Phase 3/4 (Active)** | Active & recent graded setups (`A+`/`A`/`B`/`Skip`), MTF alignment strip (`1D`/`4h`/`1h`/`15m`), 6-rule auditable checklist, Trade Plan, and Phase 4 AI narrative (`GEMINI`, `OLLAMA LOCAL`, `CACHED`, or `DETERMINISTIC ONLY`) |
 | **Strategy Builder** | **Phase 5 (Active)** | Strategy library (`smc-ict-baseline v1` protected + custom strategies), closed Rule AST editor + dry-run validation, immutable version history, and owner-reviewed NL-to-AST translator |
-| **Backtesting** | `Planned — Phase 6` | Roadmap placeholder card |
-| **Paper Trading** | `Planned — Phase 6` | Roadmap placeholder card |
+| **Backtesting** | **Phase 6 (Active)** | Historical Backtest runner & analytics (KPIs, grade breakdown, SVG equity curve, auditable trade log, saved runs with `runHash` & `strategyHash`) plus zero-lookahead Bar-by-Bar Replay (`Step Back`, `Step Forward`, `Jump to Next Trade`, `Play/Pause`) |
+| **Paper Trading** | **Phase 6 (Active)** | Isolated `PAPER / SIMULATED` blotter with persistent neutral safety banner, `EXEC LOCKED` & data provenance badges, Risk Engine dry-run preview, simulated Market/Limit/Stop order ticket, Open Positions & Working Orders blotter, Fill History, Paper Tilt override, and confirmed Account Reset |
 | **Trade Journal** | `Planned — Phase 7` | Roadmap placeholder card |
 | **Execution Controls** | `Planned — Phase 8` | Roadmap placeholder card |
 
@@ -394,8 +394,8 @@ flowchart TD
 3. **Signal Details (`Phase 3`):** Full-page expansion of §9 Analysis Panel plus active/recent graded setups list, `1D`/`4h`/`1h`/`15m` MTF alignment breakdown, auditable 6-rule checklist, and chart focus action.
 4. **Execution Controls (`Planned — Phase 8`):** Operating mode switcher (`SIGNAL`/`APPROVAL`/`TURBO`) with asymmetric friction, pending approval order queue, active positions, and Emergency Stop policy controls.
 5. **Strategy Builder (`Phase 5`):** Strategy Library (`smc-ict-baseline v1` protected preset + custom strategies), immutable `strategy_versions` history, structured closed-world Rule AST & mechanical parameter editor (plus raw AST JSON + dry-run validation), single-active activation controls, and owner-reviewed NL-to-AST translator (`Apply to Draft` preview; custom strategies save disabled by default). Active strategy name & version surface in Chart Workspace, Analysis Panel, and Signal Details.
-6. **Backtesting (`Planned — Phase 6`):** Strategy version & date range selector, spread/fee/slippage model inputs, equity/drawdown charts, grade performance breakdown, and Bar-by-Bar Replay launcher.
-7. **Paper Trading (`Planned — Phase 6`):** Persistent neutral `PAPER` environment banner (never crimson), virtual equity/PnL, simulated positions/orders, reset balance, and Paper Tilt status.
+6. **Backtesting (`Phase 6`):** Strategy version & date range selector, spread/fee/slippage model inputs, KPI summary & grade breakdown (`A+`/`A`/`B`), token-styled SVG equity curve, auditable trade-by-trade log, saved runs history (`runHash` & `strategyHash`), and Bar-by-Bar Replay mode (`Step Back`, `Step Forward`, `Jump to Next Trade`, `Play / Pause`).
+7. **Paper Trading (`Phase 6`):** Persistent neutral `PAPER / SIMULATED` environment banner (never crimson), `EXEC LOCKED` & provenance badges, virtual equity/PnL/margin KPIs, simulated order ticket (`MARKET`/`LIMIT`/`STOP` + Risk dry-run preview), open positions & working orders blotter (`Close`/`Cancel`), fill history, confirmed account reset dialog, and Paper Tilt status/override.
 8. **Trade Journal (`Planned — Phase 7`):** Filterable trade log, chart snapshot viewer, planned-vs-actual diff, user tags/notes, and AI post-trade review panel.
 9. **Settings (`Phase 1 Partial`):**
    - *Phase 1 Active:* Theme (`Dark`/`Light`), Candle Palette (`Default`/`Color-Blind Safe`), Default Display Timezone (`NY`/`KHI`/`UTC`), Default Overlay Visibility, About & Open-Source Licenses (TradingView Lightweight Charts Apache 2.0 attribution & link).

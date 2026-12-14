@@ -14,6 +14,7 @@ import {
   CandleSchema,
   DEFAULT_SETTINGS,
   DataProvenanceSchema,
+  PaperLedgerWsDeltaSchema,
   SafetyStateResponseSchema,
   UiSettingsSchema,
   WatchdogStatusSchema,
@@ -26,6 +27,11 @@ import {
   type DataProvenance,
   type DisplayTimezone,
   type MarketProviderInfo,
+  type PaperAccountResetRequest,
+  type PaperFill,
+  type PaperOrder,
+  type PaperPosition,
+  type PlacePaperOrderRequest,
   type SafetyStateResponse,
   type SettingsBundleResponse,
   type SetupGrade,
@@ -46,6 +52,8 @@ import {
 import {
   ApiClientError,
   activateStrategy,
+  cancelPaperOrder,
+  closePaperPosition,
   deactivateStrategy,
   disarmEmergencyStop,
   engageEmergencyStop,
@@ -54,6 +62,10 @@ import {
   fetchMarketCandles,
   fetchMarketProviders,
   fetchMarketSnapshot,
+  fetchPaperAccount,
+  fetchPaperFills,
+  fetchPaperOrders,
+  fetchPaperPositions,
   fetchSafetyState,
   fetchSettings,
   fetchSignalsList,
@@ -61,7 +73,14 @@ import {
   fetchSystemHealth,
   fetchSystemStatus,
   fetchWatchlist,
+  overridePaperTilt,
+  placePaperOrder,
+  resetPaperAccount,
   updateUiSettings,
+  type CancelPaperOrderResponse,
+  type ClosePaperPositionResponse,
+  type PaperAccountWithRisk,
+  type PlacePaperOrderResponse,
 } from '../lib/api.js';
 import { DEFAULT_SCREEN_ID, parseScreenFromHash, type ScreenId } from '../lib/screens.js';
 import { cycleTimezone } from '../lib/timezone.js';
@@ -117,6 +136,23 @@ export interface AppStateContextValue {
   readonly refreshStrategies: (includeArchived?: boolean) => Promise<void>;
   readonly activateStrategyById: (id: string) => Promise<StrategySummary>;
   readonly deactivateStrategyById: (id: string) => Promise<StrategySummary>;
+  readonly paperAccount: PaperAccountWithRisk | null;
+  readonly paperOrders: readonly PaperOrder[];
+  readonly paperPositions: readonly PaperPosition[];
+  readonly paperFills: readonly PaperFill[];
+  readonly paperLoading: boolean;
+  readonly paperError: string | null;
+  readonly refreshPaperState: () => Promise<void>;
+  readonly submitPaperOrder: (payload: PlacePaperOrderRequest) => Promise<PlacePaperOrderResponse>;
+  readonly cancelPaperOrderById: (orderId: string) => Promise<CancelPaperOrderResponse>;
+  readonly closePaperPositionById: (
+    positionId: string,
+    exitPrice?: string,
+  ) => Promise<ClosePaperPositionResponse>;
+  readonly resetPaperAccountByRequest: (
+    payload?: PaperAccountResetRequest,
+  ) => Promise<PaperAccountWithRisk>;
+  readonly overridePaperTiltByReason: (reason: string) => Promise<SafetyStateResponse>;
   readonly selectedSignalId: string | null;
   readonly setSelectedSignalId: (id: string | null) => void;
   readonly aiExplanationsBySignalId: Readonly<Record<string, AiExplanationResult>>;
@@ -311,6 +347,10 @@ export interface AppStateProviderProps {
   readonly initialAnalysisSnapshot?: AnalysisSnapshotPayload | null;
   readonly initialSignals?: readonly SignalRecord[];
   readonly initialStrategies?: readonly StrategySummary[];
+  readonly initialPaperAccount?: PaperAccountWithRisk | null;
+  readonly initialPaperOrders?: readonly PaperOrder[];
+  readonly initialPaperPositions?: readonly PaperPosition[];
+  readonly initialPaperFills?: readonly PaperFill[];
 }
 
 export function AppStateProvider({
@@ -325,6 +365,10 @@ export function AppStateProvider({
   initialAnalysisSnapshot = null,
   initialSignals = [],
   initialStrategies = [],
+  initialPaperAccount = null,
+  initialPaperOrders = [],
+  initialPaperPositions = [],
+  initialPaperFills = [],
 }: AppStateProviderProps) {
   const [activeScreen, setActiveScreen] = useState<ScreenId>(() => {
     if (initialScreen) {
@@ -369,6 +413,15 @@ export function AppStateProvider({
   const [strategies, setStrategies] = useState<readonly StrategySummary[]>(initialStrategies);
   const [strategiesLoading, setStrategiesLoading] = useState<boolean>(false);
   const [strategiesError, setStrategiesError] = useState<string | null>(null);
+  const [paperAccount, setPaperAccount] = useState<PaperAccountWithRisk | null>(
+    initialPaperAccount,
+  );
+  const [paperOrders, setPaperOrders] = useState<readonly PaperOrder[]>(initialPaperOrders);
+  const [paperPositions, setPaperPositions] =
+    useState<readonly PaperPosition[]>(initialPaperPositions);
+  const [paperFills, setPaperFills] = useState<readonly PaperFill[]>(initialPaperFills);
+  const [paperLoading, setPaperLoading] = useState<boolean>(false);
+  const [paperError, setPaperError] = useState<string | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(
     initialSignals[0]?.id ?? null,
   );
@@ -912,6 +965,92 @@ export function AppStateProvider({
     [disableNetworkBootstrap, loadChartCandles, refreshSignals, refreshStrategies],
   );
 
+  const refreshPaperState = useCallback(async () => {
+    if (disableNetworkBootstrap) {
+      return;
+    }
+    setPaperLoading(true);
+    setPaperError(null);
+    try {
+      const [account, ordersPage, positions, fillsPage] = await Promise.all([
+        fetchPaperAccount(),
+        fetchPaperOrders({ limit: 100 }),
+        fetchPaperPositions(),
+        fetchPaperFills({ limit: 100 }),
+      ]);
+      setPaperAccount(account);
+      setPaperOrders(ordersPage.items);
+      setPaperPositions(positions);
+      setPaperFills(fillsPage.items);
+    } catch (error) {
+      setPaperError(
+        error instanceof Error ? error.message : 'Failed to load paper trading ledger.',
+      );
+    } finally {
+      setPaperLoading(false);
+    }
+  }, [disableNetworkBootstrap]);
+
+  const submitPaperOrder = useCallback(
+    async (payload: PlacePaperOrderRequest): Promise<PlacePaperOrderResponse> => {
+      const res = await placePaperOrder(payload);
+      if (!disableNetworkBootstrap) {
+        await refreshPaperState();
+      }
+      return res;
+    },
+    [disableNetworkBootstrap, refreshPaperState],
+  );
+
+  const cancelPaperOrderById = useCallback(
+    async (orderId: string): Promise<CancelPaperOrderResponse> => {
+      const res = await cancelPaperOrder(orderId);
+      if (!disableNetworkBootstrap) {
+        await refreshPaperState();
+      }
+      return res;
+    },
+    [disableNetworkBootstrap, refreshPaperState],
+  );
+
+  const closePaperPositionById = useCallback(
+    async (positionId: string, exitPrice?: string): Promise<ClosePaperPositionResponse> => {
+      const res = await closePaperPosition(positionId, {
+        ...(exitPrice !== undefined ? { exitPrice } : {}),
+        reason: 'MANUAL',
+      });
+      if (!disableNetworkBootstrap) {
+        await refreshPaperState();
+      }
+      return res;
+    },
+    [disableNetworkBootstrap, refreshPaperState],
+  );
+
+  const resetPaperAccountByRequest = useCallback(
+    async (payload: PaperAccountResetRequest = { initialBalance: '10000.00' }) => {
+      const res = await resetPaperAccount(payload);
+      setPaperAccount(res);
+      if (!disableNetworkBootstrap) {
+        await refreshPaperState();
+      }
+      return res;
+    },
+    [disableNetworkBootstrap, refreshPaperState],
+  );
+
+  const overridePaperTiltByReason = useCallback(
+    async (reason: string): Promise<SafetyStateResponse> => {
+      const res = await overridePaperTilt(reason);
+      setSafetyState(res);
+      if (!disableNetworkBootstrap) {
+        await refreshPaperState();
+      }
+      return res;
+    },
+    [disableNetworkBootstrap, refreshPaperState],
+  );
+
   const refreshBootstrap = useCallback(async () => {
     if (disableNetworkBootstrap) {
       return;
@@ -1045,6 +1184,45 @@ export function AppStateProvider({
         return;
       }
 
+      if (frame.topic === 'paper_ledger') {
+        const parsed = PaperLedgerWsDeltaSchema.safeParse(frame.data);
+        if (!parsed.success) {
+          return;
+        }
+        const delta = parsed.data;
+        setPaperAccount((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...delta.account,
+              }
+            : null,
+        );
+        setPaperOrders((prev) => {
+          const closedOrFilled = prev.filter((o) => o.status !== 'PENDING');
+          const openIds = new Set(delta.openOrders.map((o) => o.id));
+          return [...delta.openOrders, ...closedOrFilled.filter((o) => !openIds.has(o.id))].slice(
+            0,
+            100,
+          );
+        });
+        setPaperPositions((prev) => {
+          const openIds = new Set(delta.openPositions.map((p) => p.id));
+          const closed = prev.filter((p) => p.status === 'CLOSED' && !openIds.has(p.id));
+          return [...delta.openPositions, ...closed].slice(0, 100);
+        });
+        if (delta.recentFills && delta.recentFills.length > 0) {
+          setPaperFills((prev) => {
+            const incomingIds = new Set(delta.recentFills!.map((f) => f.id));
+            return [...delta.recentFills!, ...prev.filter((f) => !incomingIds.has(f.id))].slice(
+              0,
+              100,
+            );
+          });
+        }
+        return;
+      }
+
       if (frame.topic.startsWith('overlays:')) {
         const [, topicSymbol, topicTf] = frame.topic.split(':');
         const current = activeViewRef.current;
@@ -1165,11 +1343,17 @@ export function AppStateProvider({
       void refreshSignals();
     } else if (activeScreen === 'strategy') {
       void refreshStrategies();
+    } else if (activeScreen === 'backtest') {
+      void refreshStrategies();
+    } else if (activeScreen === 'paper') {
+      void refreshStrategies();
+      void refreshPaperState();
     }
   }, [
     activeScreen,
     disableNetworkBootstrap,
     refreshDiagnostics,
+    refreshPaperState,
     refreshSignals,
     refreshStrategies,
   ]);
@@ -1454,6 +1638,18 @@ export function AppStateProvider({
       refreshStrategies,
       activateStrategyById,
       deactivateStrategyById,
+      paperAccount,
+      paperOrders,
+      paperPositions,
+      paperFills,
+      paperLoading,
+      paperError,
+      refreshPaperState,
+      submitPaperOrder,
+      cancelPaperOrderById,
+      closePaperPositionById,
+      resetPaperAccountByRequest,
+      overridePaperTiltByReason,
       selectedSignalId,
       setSelectedSignalId,
       aiExplanationsBySignalId,
@@ -1525,13 +1721,22 @@ export function AppStateProvider({
       nowUtcMs,
       openSignalOnChart,
       overlayVisibility,
+      overridePaperTiltByReason,
+      paperAccount,
+      paperError,
+      paperFills,
+      paperLoading,
+      paperOrders,
+      paperPositions,
       pushToast,
       refreshBootstrap,
       refreshChartData,
       refreshDiagnostics,
+      refreshPaperState,
       refreshSignals,
       refreshStrategies,
       requestSignalExplanation,
+      resetPaperAccountByRequest,
       resolveStrategyDisplay,
       safetyState,
       selectedSignalId,
@@ -1547,6 +1752,9 @@ export function AppStateProvider({
       strategiesError,
       strategiesLoading,
       submitDisarm,
+      submitPaperOrder,
+      cancelPaperOrderById,
+      closePaperPositionById,
       systemHealth,
       systemStatus,
       marketProviders,

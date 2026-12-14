@@ -42,8 +42,8 @@ export const FEATURE_FLAGS = {
   },
   BACKTEST_REPLAY_PAPER: {
     phase: 6,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 6',
+    enabled: true,
+    plannedLabel: 'Phase 6',
     description: 'Historical simulator, Bar-by-Bar Replay, isolated Paper Trading',
   },
   JOURNAL_AND_ALERTS: {
