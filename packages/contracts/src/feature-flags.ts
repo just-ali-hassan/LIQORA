@@ -54,8 +54,8 @@ export const FEATURE_FLAGS = {
   },
   APPROVAL_EXECUTION: {
     phase: 8,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 8',
+    enabled: true,
+    plannedLabel: 'Phase 8',
     description: 'Risk Engine tokens, Approval Queue, LiveExecutionAdapter, Emergency Close',
   },
   TURBO_EXECUTION: {

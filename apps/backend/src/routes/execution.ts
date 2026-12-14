@@ -388,6 +388,26 @@ export function registerExecutionRoutes(app: FastifyInstance, deps: ExecutionRou
       }
     });
 
+    typedScoped.post('/api/v1/execution/preview', async (request, reply) => {
+      const parsed = CreateApprovalRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return sendDomainError(
+          request,
+          reply,
+          'VALIDATION_ERROR',
+          'Invalid execution risk preview request body.',
+          { issues: parsed.error.issues },
+        );
+      }
+
+      try {
+        const verdict = deps.executionService.previewApprovalRisk(parsed.data);
+        return sendSuccess(request, reply, deps.clock, verdict);
+      } catch (err) {
+        return handleExecutionError(request, reply, err);
+      }
+    });
+
     typedScoped.get('/api/v1/execution/account', async (request, reply) => {
       const target = parseTargetQuery(
         (request.query as Record<string, unknown> | undefined)?.['executionTarget'],

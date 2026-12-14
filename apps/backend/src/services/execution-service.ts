@@ -31,6 +31,7 @@ import type { HybridMarketDataRouter } from '@liqora/market-data';
 import {
   createApprovalTicket,
   createInitialEmergencyStopState,
+  evaluateRisk,
   mintApprovalToken,
   transitionApprovalTicket,
 } from '@liqora/risk-engine';
@@ -267,6 +268,44 @@ export class ExecutionService {
     });
   }
 
+  previewApprovalRisk(req: CreateApprovalRequest): RiskEvaluationVerdict {
+    this.assertTargetUnlocked(req.executionTarget);
+
+    const market = this.#buildMarketSnapshot(req.symbol, req.entryPrice);
+    const nowUtcMs = this.#deps.clock.nowUtcMs();
+    const emergencyStop = this.#buildEmergencyStopState();
+    const account = this.#deps.storage.repos.live.buildRiskAccountSnapshot(
+      req.executionTarget,
+      'binance-spot-testnet',
+      nowUtcMs,
+    );
+    const riskConfig = this.#buildRiskConfig(req.executionTarget);
+
+    return evaluateRisk({
+      intent: {
+        signalId: req.signalId ?? null,
+        strategyId: req.strategyId,
+        symbol: req.symbol.trim().toUpperCase(),
+        side: req.side,
+        orderType: req.orderType,
+        entryPrice: req.entryPrice,
+        stopLoss: req.stopLoss,
+        takeProfit: req.takeProfit,
+        ...(req.requestedQty !== undefined ? { requestedQty: req.requestedQty } : {}),
+        ...(req.requestedRiskPct !== undefined ? { requestedRiskPct: req.requestedRiskPct } : {}),
+        executionTarget: req.executionTarget,
+        priceScale: 2,
+        qtyScale: 4,
+        moneyScale: 2,
+      },
+      account,
+      market,
+      config: riskConfig,
+      emergencyStop,
+      nowUtcMs,
+    });
+  }
+
   createApproval(
     idempotencyKey: ClientOrderId,
     req: CreateApprovalRequest,
@@ -285,6 +324,7 @@ export class ExecutionService {
       );
     }
 
+    const market = this.#buildMarketSnapshot(req.symbol, req.entryPrice);
     const nowUtcMs = this.#deps.clock.nowUtcMs();
     const emergencyStop = this.#buildEmergencyStopState();
     const account = this.#deps.storage.repos.live.buildRiskAccountSnapshot(
@@ -292,7 +332,6 @@ export class ExecutionService {
       'binance-spot-testnet',
       nowUtcMs,
     );
-    const market = this.#buildMarketSnapshot(req.symbol, req.entryPrice);
     const riskConfig = this.#buildRiskConfig(req.executionTarget);
 
     const existing =
@@ -445,6 +484,7 @@ export class ExecutionService {
       }
     }
 
+    const market = this.#buildMarketSnapshot(ticket.symbol, ticket.entryPrice);
     const nowUtcMs = this.#deps.clock.nowUtcMs();
     const emergencyStop = this.#buildEmergencyStopState();
     const account = this.#deps.storage.repos.live.buildRiskAccountSnapshot(
@@ -452,7 +492,6 @@ export class ExecutionService {
       'binance-spot-testnet',
       nowUtcMs,
     );
-    const market = this.#buildMarketSnapshot(ticket.symbol, ticket.entryPrice);
     const riskConfig = this.#buildRiskConfig(ticket.executionTarget);
 
     const approveTransition = transitionApprovalTicket(ticket, {

@@ -21,6 +21,7 @@ const backendEnv = {
   GEMINI_API_KEY: '',
   OLLAMA_BASE_URL: '',
   LIVE_TRADING_ENABLED: 'false',
+  BINANCE_TESTNET_ENABLED: 'true',
 };
 
 const webEnv = {

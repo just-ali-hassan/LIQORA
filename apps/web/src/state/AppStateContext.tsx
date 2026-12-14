@@ -25,9 +25,15 @@ import {
   type AlertEvent,
   type AlertRule,
   type AnalysisSnapshotPayload,
+  type ApprovalTicket,
   type Candle,
   type DataProvenance,
   type DisplayTimezone,
+  type ExecutionAccount,
+  type ExecutionBrokerStatus,
+  type ExecutionFill,
+  type ExecutionOrder,
+  type ExecutionPosition,
   type JournalEntry,
   type MarketProviderInfo,
   type PaperAccountResetRequest,
@@ -35,6 +41,7 @@ import {
   type PaperOrder,
   type PaperPosition,
   type PlacePaperOrderRequest,
+  type RiskState,
   type SafetyStateResponse,
   type SettingsBundleResponse,
   type SetupGrade,
@@ -85,7 +92,12 @@ import {
   type PaperAccountWithRisk,
   type PlacePaperOrderResponse,
 } from '../lib/api.js';
-import { FeatureFlagsContext, selectJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import {
+  ApprovalExecutionFlagContext,
+  FeatureFlagsContext,
+  selectApprovalExecutionEnabled,
+  selectJournalAndAlertsEnabled,
+} from '../lib/feature-flags.js';
 import {
   DEFAULT_SCREEN_ID,
   guardScreenRoute,
@@ -95,6 +107,7 @@ import {
 import { cycleTimezone } from '../lib/timezone.js';
 import { connectLiqoraWs, type WsClientHandle } from '../lib/ws-client.js';
 import { applyThemeToDocument } from '../theme/tokens.js';
+import { useExecutionState, type ExecutionStateSlice } from './useExecutionState.js';
 import { useJournalAlertsState, type JournalAlertsSlice } from './useJournalAlertsState.js';
 
 export interface ToastItem {
@@ -110,8 +123,9 @@ export interface StrategyDisplayInfo {
   readonly isDefault: boolean;
 }
 
-export interface AppStateContextValue extends JournalAlertsSlice {
+export interface AppStateContextValue extends JournalAlertsSlice, ExecutionStateSlice {
   readonly journalAndAlertsEnabled: boolean;
+  readonly approvalExecutionEnabled: boolean;
   readonly isOffline: boolean;
   readonly activeScreen: ScreenId;
   readonly setScreen: (screen: ScreenId) => void;
@@ -351,6 +365,7 @@ export interface AppStateProviderProps {
   readonly children: ReactNode;
   readonly disableNetworkBootstrap?: boolean;
   readonly journalAndAlertsEnabled?: boolean;
+  readonly approvalExecutionEnabled?: boolean;
   readonly initialScreen?: ScreenId;
   readonly initialSystemStatus?: SystemStatus | null;
   readonly initialSystemHealth?: SystemHealth | null;
@@ -367,12 +382,20 @@ export interface AppStateProviderProps {
   readonly initialJournalEntries?: readonly JournalEntry[];
   readonly initialAlerts?: readonly AlertEvent[];
   readonly initialAlertRules?: readonly AlertRule[];
+  readonly initialExecutionStatus?: ExecutionBrokerStatus | null;
+  readonly initialExecutionAccount?: ExecutionAccount | null;
+  readonly initialExecutionRiskState?: RiskState | null;
+  readonly initialApprovalTickets?: readonly ApprovalTicket[];
+  readonly initialExecutionOrders?: readonly ExecutionOrder[];
+  readonly initialExecutionFills?: readonly ExecutionFill[];
+  readonly initialExecutionPositions?: readonly ExecutionPosition[];
 }
 
 export function AppStateProvider({
   children,
   disableNetworkBootstrap = false,
   journalAndAlertsEnabled: journalAndAlertsOverride,
+  approvalExecutionEnabled: approvalExecutionOverride,
   initialScreen,
   initialSystemStatus = null,
   initialSystemHealth = null,
@@ -389,8 +412,16 @@ export function AppStateProvider({
   initialJournalEntries = [],
   initialAlerts = [],
   initialAlertRules = [],
+  initialExecutionStatus = null,
+  initialExecutionAccount = null,
+  initialExecutionRiskState = null,
+  initialApprovalTickets = [],
+  initialExecutionOrders = [],
+  initialExecutionFills = [],
+  initialExecutionPositions = [],
 }: AppStateProviderProps) {
   const journalAndAlertsEnabled = selectJournalAndAlertsEnabled(journalAndAlertsOverride);
+  const approvalExecutionEnabled = selectApprovalExecutionEnabled(approvalExecutionOverride);
 
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine === false : false,
@@ -529,6 +560,19 @@ export function AppStateProvider({
     initialJournalEntries,
     initialAlerts,
     initialAlertRules,
+    pushToast,
+  });
+
+  const executionSlice = useExecutionState({
+    enabled: approvalExecutionEnabled,
+    disableNetworkBootstrap,
+    initialExecutionStatus,
+    initialExecutionAccount,
+    initialExecutionRiskState,
+    initialApprovalTickets,
+    initialExecutionOrders,
+    initialExecutionFills,
+    initialExecutionPositions,
     pushToast,
   });
 
@@ -1123,6 +1167,12 @@ export function AppStateProvider({
   );
 
   const { refreshAlertsState, refreshJournalEntries, handleAlertWsDelta } = journalAlertsSlice;
+  const {
+    refreshExecutionState,
+    handleExecutionWsDelta,
+    handleModeStateWsDelta,
+    handleEStopPreemption,
+  } = executionSlice;
 
   const refreshBootstrap = useCallback(async () => {
     if (disableNetworkBootstrap) {
@@ -1156,6 +1206,9 @@ export function AppStateProvider({
       if (journalAndAlertsEnabled) {
         void refreshAlertsState();
       }
+      if (approvalExecutionEnabled) {
+        void refreshExecutionState();
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unable to reach local LIQORA backend.';
@@ -1163,7 +1216,13 @@ export function AppStateProvider({
     } finally {
       setIsBootstrapping(false);
     }
-  }, [disableNetworkBootstrap, journalAndAlertsEnabled, refreshAlertsState]);
+  }, [
+    approvalExecutionEnabled,
+    disableNetworkBootstrap,
+    journalAndAlertsEnabled,
+    refreshAlertsState,
+    refreshExecutionState,
+  ]);
 
   // Initial REST bootstrap + multiplexed /ws subscription
   useEffect(() => {
@@ -1363,6 +1422,16 @@ export function AppStateProvider({
         return;
       }
 
+      if (frame.topic === 'execution') {
+        handleExecutionWsDelta(frame.data);
+        return;
+      }
+
+      if (frame.topic === 'mode_state') {
+        handleModeStateWsDelta(frame.data);
+        return;
+      }
+
       if (frame.topic.startsWith('market:')) {
         const [, topicSymbol, topicTf] = frame.topic.split(':');
         const current = activeViewRef.current;
@@ -1394,9 +1463,19 @@ export function AppStateProvider({
       }
     };
 
+    const excludedTopics: WsServerFrame['kind'] extends never
+      ? never
+      : Array<'alerts' | 'execution'> = [];
+    if (!journalAndAlertsEnabled) {
+      excludedTopics.push('alerts');
+    }
+    if (!approvalExecutionEnabled) {
+      excludedTopics.push('execution');
+    }
+
     const wsClient = connectLiqoraWs({
       initialView: activeViewRef.current,
-      excludeTopics: journalAndAlertsEnabled ? [] : ['alerts'],
+      excludeTopics: excludedTopics,
       onConnectionChange: setWsConnected,
       onFrame: handleFrame,
       onResyncNeeded: (topic) => {
@@ -1414,8 +1493,11 @@ export function AppStateProvider({
       wsClientRef.current = null;
     };
   }, [
+    approvalExecutionEnabled,
     disableNetworkBootstrap,
     handleAlertWsDelta,
+    handleExecutionWsDelta,
+    handleModeStateWsDelta,
     journalAndAlertsEnabled,
     loadChartCandles,
     refreshBootstrap,
@@ -1441,13 +1523,18 @@ export function AppStateProvider({
       void refreshJournalEntries();
     } else if (activeScreen === 'alerts' && journalAndAlertsEnabled) {
       void refreshAlertsState();
+    } else if (activeScreen === 'execution' && approvalExecutionEnabled) {
+      void refreshStrategies();
+      void refreshExecutionState();
     }
   }, [
     activeScreen,
+    approvalExecutionEnabled,
     disableNetworkBootstrap,
     journalAndAlertsEnabled,
     refreshAlertsState,
     refreshDiagnostics,
+    refreshExecutionState,
     refreshJournalEntries,
     refreshPaperState,
     refreshSignals,
@@ -1486,6 +1573,7 @@ export function AppStateProvider({
       setSystemStatus((prev) =>
         prev ? { ...prev, emergencyStop: { ...prev.emergencyStop, engaged: true } } : prev,
       );
+      handleEStopPreemption();
       pushToast('critical', 'EMERGENCY STOP ACTIVE — new orders blocked');
       return;
     }
@@ -1504,12 +1592,13 @@ export function AppStateProvider({
             }
           : prev,
       );
+      handleEStopPreemption();
       pushToast('critical', 'EMERGENCY STOP ACTIVE — new orders blocked');
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Emergency Stop request failed.';
       pushToast('critical', msg);
     }
-  }, [disableNetworkBootstrap, pushToast]);
+  }, [disableNetworkBootstrap, handleEStopPreemption, pushToast]);
 
   const submitDisarm = useCallback(
     async (confirmationPhrase: string, reason: string) => {
@@ -1700,8 +1789,10 @@ export function AppStateProvider({
   const value = useMemo<AppStateContextValue>(
     () => ({
       journalAndAlertsEnabled,
+      approvalExecutionEnabled,
       isOffline,
       ...journalAlertsSlice,
+      ...executionSlice,
       activeScreen,
       setScreen,
       uiSettings,
@@ -1870,14 +1961,18 @@ export function AppStateProvider({
       wsConnected,
       zenMode,
       journalAndAlertsEnabled,
+      approvalExecutionEnabled,
       isOffline,
       journalAlertsSlice,
+      executionSlice,
     ],
   );
 
   return (
     <FeatureFlagsContext.Provider value={journalAndAlertsEnabled}>
-      <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+      <ApprovalExecutionFlagContext.Provider value={approvalExecutionEnabled}>
+        <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+      </ApprovalExecutionFlagContext.Provider>
     </FeatureFlagsContext.Provider>
   );
 }

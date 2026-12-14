@@ -1,7 +1,8 @@
 import { MoreHorizontal, X } from 'lucide-react';
-import { useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import { useApprovalExecutionEnabled, useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
 import {
   SCREEN_MAP,
+  getScreenBadgeLabel,
   getVisibleMobileMoreScreenIds,
   getVisibleMobilePrimaryTabIds,
 } from '../lib/screens.js';
@@ -11,6 +12,8 @@ import { SCREEN_ICONS } from './NavRail.js';
 export function BottomTabBar() {
   const { activeScreen, setScreen, zenMode, moreSheetOpen, setMoreSheetOpen } = useAppState();
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
+  const approvalExecutionEnabled = useApprovalExecutionEnabled();
+  const flagOptions = { journalAndAlertsEnabled, approvalExecutionEnabled };
 
   if (zenMode) {
     return null;
@@ -105,7 +108,7 @@ export function BottomTabBar() {
                       <span>{screen.label}</span>
                     </span>
                     <span className="rounded-full border border-border-strong bg-bg-base px-2.5 py-0.5 text-[11px] font-medium text-neutral-text">
-                      {screen.plannedBadge}
+                      {getScreenBadgeLabel(screen, flagOptions)}
                     </span>
                   </button>
                 );

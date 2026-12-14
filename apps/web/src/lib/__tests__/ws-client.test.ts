@@ -101,6 +101,7 @@ describe('apps/web ws-client dynamic topic switching & cleanup', () => {
         'risk_state',
         'mode_state',
         'alerts',
+        'execution',
         'market:BTCUSDT:15m',
         'overlays:BTCUSDT:15m',
       ],

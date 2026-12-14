@@ -110,7 +110,7 @@ describe('LIQORA Slice 1C Web Shell', () => {
     expect(document.body.textContent).not.toMatch(/\bLIVE\b/);
   });
 
-  it('navigates all 9 screens, renders active Overview, and displays honest Planned — Phase X placeholders', async () => {
+  it('navigates all screens, renders active Execution Controls, and honors approvalExecutionEnabled=false placeholder', async () => {
     const user = userEvent.setup();
     render(
       <App
@@ -126,6 +126,20 @@ describe('LIQORA Slice 1C Web Shell', () => {
     await user.click(screen.getByTestId('nav-rail-signals'));
     expect(screen.getByTestId('signal-details-screen')).toBeInTheDocument();
     expect(screen.getByTestId('signals-phase-badge')).toHaveTextContent('Phase 3');
+
+    await user.click(screen.getByTestId('nav-rail-execution'));
+    expect(screen.getByTestId('execution-controls-screen')).toBeInTheDocument();
+    expect(screen.getByTestId('execution-phase-badge')).toHaveTextContent('Phase 8');
+
+    cleanup();
+    render(
+      <App
+        disableNetworkBootstrap
+        approvalExecutionEnabled={false}
+        initialSystemStatus={createMockSystemStatus(false)}
+        initialSafetyState={createMockSafetyState(false)}
+      />,
+    );
 
     await user.click(screen.getByTestId('nav-rail-execution'));
     expect(screen.getByTestId('placeholder-screen-execution')).toBeInTheDocument();

@@ -11,8 +11,13 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
-import { getVisibleScreens, type ScreenId } from '../lib/screens.js';
+import { useApprovalExecutionEnabled, useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import {
+  getScreenBadgeLabel,
+  getVisibleScreens,
+  isScreenActive,
+  type ScreenId,
+} from '../lib/screens.js';
 import { useAppState } from '../state/AppStateContext.js';
 
 export const SCREEN_ICONS: Record<ScreenId, LucideIcon> = {
@@ -29,14 +34,17 @@ export const SCREEN_ICONS: Record<ScreenId, LucideIcon> = {
 };
 
 export function NavRail() {
-  const { activeScreen, setScreen, zenMode, unreadAlertsCount } = useAppState();
+  const { activeScreen, setScreen, zenMode, unreadAlertsCount, pendingApprovalsCount } =
+    useAppState();
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
+  const approvalExecutionEnabled = useApprovalExecutionEnabled();
 
   if (zenMode) {
     return null;
   }
 
   const visibleScreens = getVisibleScreens(journalAndAlertsEnabled);
+  const flagOptions = { journalAndAlertsEnabled, approvalExecutionEnabled };
 
   return (
     <nav
@@ -48,8 +56,8 @@ export function NavRail() {
         {visibleScreens.map((screen) => {
           const Icon = SCREEN_ICONS[screen.id];
           const isActive = activeScreen === screen.id;
-          const badgeLabel =
-            screen.phase === 7 && journalAndAlertsEnabled ? 'Phase 7' : screen.plannedBadge;
+          const badgeLabel = getScreenBadgeLabel(screen, flagOptions);
+          const screenReady = isScreenActive(screen, flagOptions);
           return (
             <div key={screen.id} className="relative">
               <button
@@ -75,7 +83,18 @@ export function NavRail() {
                   {unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}
                 </span>
               )}
-              {!screen.activeInPhase1 && (
+              {screen.id === 'execution' &&
+                approvalExecutionEnabled &&
+                pendingApprovalsCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="nav-rail-execution-pending-badge"
+                    className="tabular-nums pointer-events-none absolute top-1 right-1 rounded-full bg-warn px-1 text-[9px] font-bold text-warn-on-fill"
+                  >
+                    {pendingApprovalsCount > 99 ? '99+' : pendingApprovalsCount}
+                  </span>
+                )}
+              {!screenReady && (
                 <span
                   aria-hidden="true"
                   className="tabular-nums pointer-events-none absolute right-0.5 bottom-0.5 rounded bg-bg-base px-1 text-[9px] font-semibold text-neutral-text"
@@ -90,7 +109,7 @@ export function NavRail() {
 
       <div className="px-1 text-center">
         <span className="tabular-nums text-[10px] font-semibold tracking-wider text-text-muted">
-          {journalAndAlertsEnabled ? 'P7' : 'P6'}
+          {approvalExecutionEnabled ? 'P8' : journalAndAlertsEnabled ? 'P7' : 'P6'}
         </span>
       </div>
     </nav>

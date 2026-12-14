@@ -11,7 +11,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import { useApprovalExecutionEnabled, useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
 import {
   formatCompactProvenanceLabel,
   formatMobileFeedLabel,
@@ -34,9 +34,11 @@ export function SafetyStatusBar() {
     mobileStatusSheetOpen,
     setMobileStatusSheetOpen,
     unreadAlertsCount,
+    pendingApprovalsCount,
     setScreen,
   } = useAppState();
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
+  const approvalExecutionEnabled = useApprovalExecutionEnabled();
 
   const mode = systemStatus?.mode ?? 'SIGNAL';
   const liveTradingEnabled = systemStatus?.liveTradingEnabled ?? false;
@@ -171,8 +173,25 @@ export function SafetyStatusBar() {
           )}
         </div>
 
-        {/* Right: Active Alerts Indicator (Phase 7 flag) + Timezone Clock + Emergency Stop */}
+        {/* Right: Pending Approvals + Active Alerts + Timezone Clock + Emergency Stop */}
         <div className="flex shrink-0 items-center gap-2.5">
+          {approvalExecutionEnabled && pendingApprovalsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setScreen('execution')}
+              data-testid="header-approvals-indicator"
+              className="relative inline-flex items-center gap-1 rounded-sm border border-warn bg-bg-elevated px-2 py-0.5 text-xs font-semibold text-warn-text hover:bg-bg-overlay"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Approvals</span>
+              <span
+                data-testid="header-approvals-pending-badge"
+                className="tabular-nums rounded-full bg-warn px-1.5 py-0.2 text-[10px] font-bold text-warn-on-fill"
+              >
+                {pendingApprovalsCount > 99 ? '99+' : pendingApprovalsCount}
+              </span>
+            </button>
+          )}
           {journalAndAlertsEnabled && (
             <button
               type="button"

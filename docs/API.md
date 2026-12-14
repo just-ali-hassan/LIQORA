@@ -258,6 +258,7 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | `POST /api/v1/approvals/:id/approve` | P8 | `no-store` | Requires `Idempotency-Key` + `{ approvalHash }` (or `payloadHash`). Re-verifies hash, TTL, E-Stop, and fresh Risk Engine state; mints 30s HMAC token, writes-ahead `OrderRequested`, submits via `LiveExecutionAdapter` to Testnet/Live broker. |
 | `POST /api/v1/approvals/:id/reject` | P8 | `no-store` | Rejects pending proposal with reason (audited). |
 | `GET /api/v1/execution/status` | P8 | `no-store` | Returns broker & safety gate status (`liveTradingEnabled`, `binanceTestnetEnabled`, `unknownOrderLockActive`, Testnet/Live adapter health; zero secrets). |
+| `POST /api/v1/execution/preview` | P8 | `no-store` | Stateless dry-run Risk Engine preview (`CreateApprovalRequestSchema` → `RiskEvaluationVerdict`) for `testnet` (hard-locked `403 LIVE_LOCKED` on `live`). Creates no ticket or token. |
 | `GET /api/v1/execution/account` | P8 | `no-store` | Synced account balance/equity + `LIVE` scope `risk_state` (zero API keys). |
 | `POST /api/v1/execution/account/sync` | P8 | `no-store` | Queries Testnet broker `/api/v3/account` and updates synced balance/equity. |
 | `GET /api/v1/execution/orders` | P8 | `no-store` | Cursor-paginated `live_orders`; surfaces `UNKNOWN` orders. |

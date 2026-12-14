@@ -8,6 +8,7 @@ import {
   AlertRuleSchema,
   AnalysisSnapshotPayloadSchema,
   ApiErrorResponseSchema,
+  ApprovalTicketSchema,
   BacktestRunDetailSchema,
   BacktestRunsListResponseSchema,
   BacktestTradesListResponseSchema,
@@ -16,6 +17,11 @@ import {
   DeleteAttachmentResponseSchema,
   DeleteJournalEntryResponseSchema,
   DismissAlertResponseSchema,
+  ExecutionAccountSchema,
+  ExecutionBrokerStatusSchema,
+  ExecutionFillSchema,
+  ExecutionOrderSchema,
+  ExecutionPositionSchema,
   JournalAiReviewResultSchema,
   JournalAttachmentDescriptorSchema,
   JournalEntrySchema,
@@ -31,6 +37,7 @@ import {
   PaperTradingModeSchema,
   ReplaySessionStateSchema,
   ReplayStepSnapshotSchema,
+  RiskEvaluationVerdictSchema,
   RiskPreviewResponseSchema,
   RiskStateSchema,
   SafetyStateResponseSchema,
@@ -56,6 +63,8 @@ import {
   type AlertRule,
   type AlertSeverity,
   type AnalysisSnapshotPayload,
+  type ApprovalTicket,
+  type ApprovalTicketStatus,
   type BacktestRunDetail,
   type BacktestRunSummary,
   type BacktestTradeRecord,
@@ -63,6 +72,7 @@ import {
   type CloneStrategyRequest,
   type ClosePaperPositionRequest,
   type CreateAlertRuleRequest,
+  type CreateApprovalRequest,
   type CreateBacktestRequest,
   type CreateJournalEntryRequest,
   type CreateReplaySessionRequest,
@@ -73,6 +83,14 @@ import {
   type DeleteAttachmentResponse,
   type DeleteJournalEntryResponse,
   type DismissAlertResponse,
+  type ExecutionAccount,
+  type ExecutionBrokerStatus,
+  type ExecutionFill,
+  type ExecutionOrder,
+  type ExecutionOrderStatus,
+  type ExecutionPosition,
+  type ExecutionPositionStatus,
+  type ExecutionTarget,
   type JournalAiReviewResult,
   type JournalAttachmentDescriptor,
   type JournalEntry,
@@ -89,8 +107,10 @@ import {
   type PaperPositionStatus,
   type PlacePaperOrderRequest,
   type ReplaySessionState,
+  type RiskEvaluationVerdict,
   type RiskPreviewRequest,
   type RiskPreviewResponse,
+  type RiskState,
   type SafetyStateResponse,
   type SettingRecord,
   type SettingsBundleResponse,
@@ -1053,5 +1073,357 @@ export function dispatchTestAlert(
   return requestJson('/api/v1/alerts/test', TestAlertResponseSchema, {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+// ============================================================================
+// Phase 8 — Approval-Mode Execution, Orders, Fills & E-Stop (`API.md §5.8`)
+// ============================================================================
+
+const ExecutionAccountResponseSchema = z.object({
+  account: ExecutionAccountSchema,
+  riskState: RiskStateSchema,
+});
+export interface ExecutionAccountWithRisk {
+  readonly account: ExecutionAccount;
+  readonly riskState: RiskState;
+}
+
+const ExecutionAccountSyncResponseSchema = z.object({
+  account: ExecutionAccountSchema,
+});
+
+const ApprovalsListResponseSchema = z.object({
+  items: z.array(ApprovalTicketSchema),
+});
+
+const ApprovalDetailResponseSchema = z.object({
+  ticket: ApprovalTicketSchema,
+  order: ExecutionOrderSchema.nullable(),
+});
+
+const CreateApprovalResponseSchema = z.object({
+  idempotentReplay: z.boolean(),
+  ticket: ApprovalTicketSchema,
+  verdict: RiskEvaluationVerdictSchema,
+});
+export type CreateApprovalResponse = z.infer<typeof CreateApprovalResponseSchema>;
+
+const ApproveTicketResponseSchema = z.object({
+  idempotentReplay: z.boolean(),
+  ticket: ApprovalTicketSchema,
+  order: ExecutionOrderSchema,
+  fills: z.array(ExecutionFillSchema),
+});
+export type ApproveTicketResponse = z.infer<typeof ApproveTicketResponseSchema>;
+
+const RejectTicketResponseSchema = z.object({
+  ticket: ApprovalTicketSchema,
+});
+
+const ExecutionOrdersListResponseSchema = z.object({
+  items: z.array(ExecutionOrderSchema),
+});
+
+const ExecutionOrderDetailResponseSchema = z.object({
+  order: ExecutionOrderSchema,
+  fills: z.array(ExecutionFillSchema),
+});
+
+const ExecutionOrderActionResponseSchema = z.object({
+  order: ExecutionOrderSchema,
+  ticket: ApprovalTicketSchema.nullable(),
+});
+export type ExecutionOrderActionResponse = z.infer<typeof ExecutionOrderActionResponseSchema>;
+
+const ExecutionFillsListResponseSchema = z.object({
+  items: z.array(ExecutionFillSchema),
+});
+
+const ExecutionPositionsListResponseSchema = z.object({
+  items: z.array(ExecutionPositionSchema),
+});
+
+const EmergencyCloseExecutionResponseSchema = z.object({
+  cancelledApprovalsCount: z.number().int().nonnegative(),
+  cancelledOrdersCount: z.number().int().nonnegative(),
+});
+export type EmergencyCloseExecutionResponse = z.infer<typeof EmergencyCloseExecutionResponseSchema>;
+
+export function fetchExecutionStatus(): Promise<ExecutionBrokerStatus> {
+  return requestJson('/api/v1/execution/status', ExecutionBrokerStatusSchema);
+}
+
+export function fetchExecutionAccount(
+  executionTarget: ExecutionTarget = 'testnet',
+): Promise<ExecutionAccountWithRisk> {
+  const params = new URLSearchParams({ executionTarget });
+  return requestJson(
+    `/api/v1/execution/account?${params.toString()}`,
+    ExecutionAccountResponseSchema,
+  );
+}
+
+export async function syncExecutionAccount(
+  executionTarget: ExecutionTarget = 'testnet',
+): Promise<ExecutionAccount> {
+  const res = await requestJson(
+    '/api/v1/execution/account/sync',
+    ExecutionAccountSyncResponseSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({ executionTarget }),
+    },
+  );
+  return res.account;
+}
+
+export function previewExecutionRisk(
+  payload: CreateApprovalRequest,
+): Promise<RiskEvaluationVerdict> {
+  return requestJson('/api/v1/execution/preview', RiskEvaluationVerdictSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchApprovalTickets(
+  query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly status?: ApprovalTicketStatus;
+    readonly executionTarget?: ExecutionTarget;
+    readonly symbol?: string;
+  } = {},
+): Promise<{ readonly items: ApprovalTicket[]; readonly nextCursor: string | null }> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.status !== undefined) {
+    params.set('status', query.status);
+  }
+  if (query.executionTarget !== undefined) {
+    params.set('executionTarget', query.executionTarget);
+  }
+  if (query.symbol !== undefined && query.symbol.trim().length > 0) {
+    params.set('symbol', query.symbol.trim().toUpperCase());
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/approvals?${qs}` : '/api/v1/approvals',
+    ApprovalsListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function fetchApprovalTicketById(
+  id: string,
+): Promise<{ readonly ticket: ApprovalTicket; readonly order: ExecutionOrder | null }> {
+  return requestJson(`/api/v1/approvals/${encodeURIComponent(id)}`, ApprovalDetailResponseSchema);
+}
+
+export function createApprovalTicket(
+  payload: CreateApprovalRequest,
+  idempotencyKey: ClientOrderId = payload.idempotencyKey ?? createClientOrderId(),
+): Promise<CreateApprovalResponse> {
+  return requestJson('/api/v1/approvals', CreateApprovalResponseSchema, {
+    method: 'POST',
+    headers: {
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify({
+      ...payload,
+      idempotencyKey,
+    }),
+  });
+}
+
+export function approveApprovalTicket(
+  id: string,
+  approvalHash: string,
+  idempotencyKey: ClientOrderId,
+): Promise<ApproveTicketResponse> {
+  return requestJson(
+    `/api/v1/approvals/${encodeURIComponent(id)}/approve`,
+    ApproveTicketResponseSchema,
+    {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({ approvalHash }),
+    },
+  );
+}
+
+export async function rejectApprovalTicket(
+  id: string,
+  reason = 'Rejected by owner',
+): Promise<ApprovalTicket> {
+  const res = await requestJson(
+    `/api/v1/approvals/${encodeURIComponent(id)}/reject`,
+    RejectTicketResponseSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    },
+  );
+  return res.ticket;
+}
+
+export async function fetchExecutionOrders(
+  query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly status?: ExecutionOrderStatus;
+    readonly executionTarget?: ExecutionTarget;
+    readonly symbol?: string;
+  } = {},
+): Promise<{ readonly items: ExecutionOrder[]; readonly nextCursor: string | null }> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.status !== undefined) {
+    params.set('status', query.status);
+  }
+  if (query.executionTarget !== undefined) {
+    params.set('executionTarget', query.executionTarget);
+  }
+  if (query.symbol !== undefined && query.symbol.trim().length > 0) {
+    params.set('symbol', query.symbol.trim().toUpperCase());
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/execution/orders?${qs}` : '/api/v1/execution/orders',
+    ExecutionOrdersListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function fetchExecutionOrderById(
+  id: string,
+): Promise<{ readonly order: ExecutionOrder; readonly fills: ExecutionFill[] }> {
+  return requestJson(
+    `/api/v1/execution/orders/${encodeURIComponent(id)}`,
+    ExecutionOrderDetailResponseSchema,
+  );
+}
+
+export function cancelExecutionOrder(
+  id: string,
+  reason = 'Cancelled by owner',
+): Promise<ExecutionOrderActionResponse> {
+  return requestJson(
+    `/api/v1/execution/orders/${encodeURIComponent(id)}/cancel`,
+    ExecutionOrderActionResponseSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    },
+  );
+}
+
+export function reconcileExecutionOrder(id: string): Promise<ExecutionOrderActionResponse> {
+  return requestJson(
+    `/api/v1/execution/orders/${encodeURIComponent(id)}/reconcile`,
+    ExecutionOrderActionResponseSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    },
+  );
+}
+
+export async function fetchExecutionFills(
+  query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly orderId?: string;
+    readonly executionTarget?: ExecutionTarget;
+    readonly symbol?: string;
+  } = {},
+): Promise<{ readonly items: ExecutionFill[]; readonly nextCursor: string | null }> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.orderId !== undefined) {
+    params.set('orderId', query.orderId);
+  }
+  if (query.executionTarget !== undefined) {
+    params.set('executionTarget', query.executionTarget);
+  }
+  if (query.symbol !== undefined && query.symbol.trim().length > 0) {
+    params.set('symbol', query.symbol.trim().toUpperCase());
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/execution/fills?${qs}` : '/api/v1/execution/fills',
+    ExecutionFillsListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export async function fetchExecutionPositions(
+  query: {
+    readonly status?: ExecutionPositionStatus;
+    readonly executionTarget?: ExecutionTarget;
+    readonly symbol?: string;
+  } = {},
+): Promise<ExecutionPosition[]> {
+  const params = new URLSearchParams();
+  if (query.status !== undefined) {
+    params.set('status', query.status);
+  }
+  if (query.executionTarget !== undefined) {
+    params.set('executionTarget', query.executionTarget);
+  }
+  if (query.symbol !== undefined && query.symbol.trim().length > 0) {
+    params.set('symbol', query.symbol.trim().toUpperCase());
+  }
+  const qs = params.toString();
+  const res = await requestJson(
+    qs.length > 0 ? `/api/v1/execution/positions?${qs}` : '/api/v1/execution/positions',
+    ExecutionPositionsListResponseSchema,
+  );
+  return res.items;
+}
+
+export function emergencyCloseExecution(
+  confirmationPhrase: string,
+  reason: string,
+  executionTarget: ExecutionTarget = 'testnet',
+  idempotencyKey: ClientOrderId = createClientOrderId(),
+): Promise<EmergencyCloseExecutionResponse> {
+  return requestJson('/api/v1/execution/emergency-close', EmergencyCloseExecutionResponseSchema, {
+    method: 'POST',
+    headers: {
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify({
+      confirmationPhrase,
+      reason,
+      executionTarget,
+    }),
   });
 }

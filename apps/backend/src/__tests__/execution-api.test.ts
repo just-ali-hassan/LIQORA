@@ -171,6 +171,50 @@ describe('apps/backend Phase 8 Slice 8B approvals, Testnet execution & E-Stop in
       expect(statusRes.body).not.toContain(FAKE_KEY);
       expect(statusRes.body).not.toContain(FAKE_SECRET);
 
+      // 3b. Dry-run risk preview returns VETOED on MIN_RR_VIOLATION and ALLOWED on >= 2.0 R:R
+      const previewVetoRes = await handle.app.inject({
+        method: 'POST',
+        url: '/api/v1/execution/preview',
+        headers: { host: '127.0.0.1:8787' },
+        payload: {
+          strategyId: 'smc-ict-baseline',
+          symbol: 'BTCUSDT',
+          side: 'BUY',
+          orderType: 'LIMIT',
+          entryPrice: '90000.00',
+          stopLoss: '88000.00',
+          takeProfit: '91000.00',
+          executionTarget: 'testnet',
+        },
+      });
+      expect(previewVetoRes.statusCode).toBe(200);
+      expect(previewVetoRes.headers['cache-control']).toBe('no-store');
+      const previewVetoBody = previewVetoRes.json() as {
+        data: { verdict: string; vetoReasons: string[] };
+      };
+      expect(previewVetoBody.data.verdict).toBe('VETOED');
+      expect(previewVetoBody.data.vetoReasons).toContain('MIN_RR_VIOLATION');
+
+      const previewAllowRes = await handle.app.inject({
+        method: 'POST',
+        url: '/api/v1/execution/preview',
+        headers: { host: '127.0.0.1:8787' },
+        payload: {
+          strategyId: 'smc-ict-baseline',
+          symbol: 'BTCUSDT',
+          side: 'BUY',
+          orderType: 'LIMIT',
+          entryPrice: '90000.00',
+          stopLoss: '88000.00',
+          takeProfit: '95000.00',
+          executionTarget: 'testnet',
+        },
+      });
+      expect(previewAllowRes.statusCode).toBe(200);
+      expect((previewAllowRes.json() as { data: { verdict: string } }).data.verdict).toBe(
+        'ALLOWED',
+      );
+
       // 4. Risk veto up front on MIN_RR_VIOLATION
       const vetoRes = await handle.app.inject({
         method: 'POST',

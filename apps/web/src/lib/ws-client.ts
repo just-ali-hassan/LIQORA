@@ -23,7 +23,13 @@ export interface WsClientHandle {
   readonly disconnect: () => void;
 }
 
-const GLOBAL_TOPICS: readonly WsTopic[] = ['system_health', 'risk_state', 'mode_state', 'alerts'];
+const GLOBAL_TOPICS: readonly WsTopic[] = [
+  'system_health',
+  'risk_state',
+  'mode_state',
+  'alerts',
+  'execution',
+];
 
 function buildViewTopics(view: WsViewTarget): readonly [WsTopic, WsTopic] {
   const sym = view.symbol.toUpperCase();

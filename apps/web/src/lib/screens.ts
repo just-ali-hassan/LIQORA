@@ -209,8 +209,47 @@ export const MOBILE_MORE_SCREEN_IDS: readonly ScreenId[] = [
 
 export const DEFAULT_SCREEN_ID: ScreenId = 'chart';
 
+export interface ScreenVisibilityOptions {
+  readonly journalAndAlertsEnabled?: boolean;
+  readonly approvalExecutionEnabled?: boolean;
+}
+
 export function isJournalAlertsScreen(screenId: ScreenId): boolean {
   return screenId === 'journal' || screenId === 'alerts';
+}
+
+export function isExecutionScreen(screenId: ScreenId): boolean {
+  return screenId === 'execution';
+}
+
+export function isScreenActive(
+  screen: ScreenDefinition,
+  options: ScreenVisibilityOptions = {},
+): boolean {
+  const journalAndAlertsEnabled = options.journalAndAlertsEnabled ?? true;
+  const approvalExecutionEnabled = options.approvalExecutionEnabled ?? true;
+  if (screen.id === 'journal' || screen.id === 'alerts') {
+    return journalAndAlertsEnabled;
+  }
+  if (screen.id === 'execution') {
+    return approvalExecutionEnabled;
+  }
+  return screen.activeInPhase1;
+}
+
+export function getScreenBadgeLabel(
+  screen: ScreenDefinition,
+  options: ScreenVisibilityOptions = {},
+): string {
+  const journalAndAlertsEnabled = options.journalAndAlertsEnabled ?? true;
+  const approvalExecutionEnabled = options.approvalExecutionEnabled ?? true;
+  if (screen.phase === 7) {
+    return journalAndAlertsEnabled ? 'Phase 7' : 'Planned — Phase 7';
+  }
+  if (screen.id === 'execution') {
+    return approvalExecutionEnabled ? 'Phase 8' : 'Planned — Phase 8';
+  }
+  return screen.plannedBadge;
 }
 
 export function isScreenVisible(screenId: ScreenId, journalAndAlertsEnabled: boolean): boolean {

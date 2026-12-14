@@ -3,6 +3,7 @@ import { BacktestingScreen } from './components/BacktestingScreen.js';
 import { BottomTabBar } from './components/BottomTabBar.js';
 import { ChartWorkspaceSlot } from './components/ChartWorkspaceSlot.js';
 import { CommandPalette } from './components/CommandPalette.js';
+import { ExecutionControlsScreen } from './components/ExecutionControlsScreen.js';
 import { JournalScreen } from './components/JournalScreen.js';
 import { NavRail } from './components/NavRail.js';
 import { OverviewScreen } from './components/OverviewScreen.js';
@@ -15,8 +16,8 @@ import { SignalDetailsScreen } from './components/SignalDetailsScreen.js';
 import { StrategyBuilderScreen } from './components/StrategyBuilderScreen.js';
 import { ToastContainer } from './components/ToastContainer.js';
 import { TypedConfirmDialog } from './components/TypedConfirmDialog.js';
-import { useJournalAndAlertsEnabled } from './lib/feature-flags.js';
-import { SCREEN_MAP } from './lib/screens.js';
+import { useApprovalExecutionEnabled, useJournalAndAlertsEnabled } from './lib/feature-flags.js';
+import { getScreenBadgeLabel, SCREEN_MAP } from './lib/screens.js';
 import {
   AppStateProvider,
   useAppState,
@@ -26,7 +27,12 @@ import {
 function AppShell() {
   const { activeScreen } = useAppState();
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
+  const approvalExecutionEnabled = useApprovalExecutionEnabled();
   const screenDef = SCREEN_MAP[activeScreen];
+  const resolvedBadge = getScreenBadgeLabel(screenDef, {
+    journalAndAlertsEnabled,
+    approvalExecutionEnabled,
+  });
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-bg-base text-text-primary">
@@ -53,10 +59,12 @@ function AppShell() {
             <JournalScreen />
           ) : activeScreen === 'alerts' && journalAndAlertsEnabled ? (
             <AlertsScreen />
+          ) : activeScreen === 'execution' && approvalExecutionEnabled ? (
+            <ExecutionControlsScreen />
           ) : activeScreen === 'settings' ? (
             <SettingsScreen />
           ) : (
-            <PlaceholderScreen screen={screenDef} />
+            <PlaceholderScreen screen={{ ...screenDef, plannedBadge: resolvedBadge }} />
           )}
         </main>
       </div>
