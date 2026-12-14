@@ -10,12 +10,15 @@ import {
   resolveDataDir,
   runQuickCheck,
 } from './connection.js';
+import { AttachmentStore } from './attachment-store.js';
 import { AiExplanationRepo } from './repos/ai-explanation-repo.js';
+import { AlertsRepo } from './repos/alerts-repo.js';
 import { AnalysisRepo } from './repos/analysis-repo.js';
 import { AuditRepo } from './repos/audit-repo.js';
 import { BacktestRepo } from './repos/backtest-repo.js';
 import { CandlesRepo } from './repos/candles-repo.js';
 import { InstrumentsRepo } from './repos/instruments-repo.js';
+import { JournalRepo } from './repos/journal-repo.js';
 import { PaperTradingRepo } from './repos/paper-trading-repo.js';
 import { RiskStateRepo } from './repos/risk-state-repo.js';
 import { SettingsRepo } from './repos/settings-repo.js';
@@ -39,6 +42,7 @@ export interface BootStorageOptions {
   dbPath?: string;
   migrationsDir?: string;
   backupDir?: string;
+  attachmentsDir?: string;
   clock?: Clock;
   seedPhase1?: boolean;
 }
@@ -64,7 +68,10 @@ export interface StorageRuntime {
     readonly aiExplanations: AiExplanationRepo;
     readonly backtests: BacktestRepo;
     readonly paper: PaperTradingRepo;
+    readonly journal: JournalRepo;
+    readonly alerts: AlertsRepo;
   };
+  readonly attachmentStore: AttachmentStore | undefined;
   quickCheck(): string;
   createBackup(destPath: string): Promise<string>;
   close(): void;
@@ -210,6 +217,17 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
     const paperTradingRepo = new PaperTradingRepo(conn.sqlite, auditRepo, clock);
     paperTradingRepo.ensureDefaultAccount();
 
+    const resolvedAttachmentsDir =
+      options.attachmentsDir ??
+      (conn.isMemory
+        ? undefined
+        : path.join(path.dirname(path.resolve(resolvedDbPath)), 'attachments'));
+    const attachmentStore = resolvedAttachmentsDir
+      ? new AttachmentStore({ attachmentsRootDir: resolvedAttachmentsDir })
+      : undefined;
+    const journalRepo = new JournalRepo(conn.sqlite, auditRepo, clock, attachmentStore);
+    const alertsRepo = new AlertsRepo(conn.sqlite, auditRepo, clock);
+
     return {
       dbPath: conn.dbPath,
       isMemory: conn.isMemory,
@@ -231,7 +249,10 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
         aiExplanations: aiExplanationsRepo,
         backtests: backtestRepo,
         paper: paperTradingRepo,
+        journal: journalRepo,
+        alerts: alertsRepo,
       },
+      attachmentStore,
       quickCheck: () => runQuickCheck(conn.sqlite),
       createBackup: (destPath: string) => createOnlineBackup(conn.sqlite, destPath),
       close: () => {

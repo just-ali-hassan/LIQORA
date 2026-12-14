@@ -108,8 +108,12 @@ erDiagram
 
     signals ||--o{ journal_entries : "linked to"
     paper_positions ||--o{ journal_entries : "reviewed in"
+    backtest_trades ||--o{ journal_entries : "reviewed in"
     live_positions ||--o{ journal_entries : "reviewed in"
-    journal_entries ||--o{ attachments : "stores screenshots"
+    journal_entries ||--o{ journal_attachments : "stores screenshots"
+    journal_entries ||--o{ journal_ai_reviews : "caches AI review"
+    alert_rules ||--o{ alert_events : "triggers"
+    alert_events ||--o{ alert_deliveries : "tracks delivery"
 ```
 
 *(Isolated state tables `risk_state`, `settings`, `audit_events`, and `schema_migrations` operate as global system ledgers without foreign-key coupling to mutable trading entities.)*
@@ -615,36 +619,41 @@ Tracks Approval Mode proposals, exact canonical payload hashes, and owner decisi
 
 ---
 
-### 6.6 Trade Journal & Disk Attachments
+### 6.6 Trade Journal, Disk Attachments & Alerts
 
 #### `journal_entries`
 
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
-| `environment` | `TEXT` | `NOT NULL, CHECK(environment IN ('MANUAL','PAPER','LIVE'))` | Trade origin |
+| `environment` | `TEXT` | `NOT NULL, CHECK(environment IN ('MANUAL','PAPER','BACKTEST','LIVE'))` | Trade origin |
 | `signal_id` | `TEXT` | `NULL REFERENCES signals(id)` | Linked setup |
 | `paper_position_id` | `TEXT` | `NULL REFERENCES paper_positions(id)` | Linked paper trade |
-| `live_position_id` | `TEXT` | `NULL REFERENCES live_positions(id)` | Linked live trade |
+| `backtest_trade_id` | `TEXT` | `NULL REFERENCES backtest_trades(id)` | Linked backtest trade |
+| `live_position_id` | `TEXT` | `NULL` *(Phase 8 FK to `live_positions(id)`)* | Linked live trade |
 | `strategy_version_id` | `TEXT` | `NULL REFERENCES strategy_versions(id)` | Strategy context |
 | `symbol` | `TEXT` | `NOT NULL` | Instrument |
-| `tf` | `TEXT` | `NOT NULL` | Timeframe |
-| `setup_grade` | `TEXT` | `NULL, CHECK(setup_grade IN ('A+','A','B','SKIP'))` | Grade snapshot |
+| `tf` | `TEXT` | `NOT NULL, CHECK(tf IN ('15m','1h','4h','1D'))` | Timeframe |
+| `side` | `TEXT` | `NULL, CHECK(side IS NULL OR side IN ('LONG','SHORT'))` | Trade direction |
+| `setup_grade` | `TEXT` | `NULL, CHECK(setup_grade IS NULL OR setup_grade IN ('A+','A','B','SKIP'))` | Grade snapshot |
 | `planned_json` | `TEXT` | `NOT NULL` | Planned Entry/SL/TP/R:R |
-| `actual_json` | `TEXT` | `NOT NULL` | Actual Entry/Exit/PnL/Realized R:R |
+| `actual_json` | `TEXT` | `NOT NULL` | Actual Entry/Exit/Qty/PnL/Realized R:R |
 | `rule_context_json` | `TEXT` | `NOT NULL` | Snapshot of matched rules |
 | `tags_json` | `TEXT` | `NOT NULL DEFAULT '[]'` | Owner tags |
-| `owner_notes` | `TEXT` | `NOT NULL DEFAULT ''` | Execution & psychology notes |
-| `ai_review_json` | `TEXT` | `NULL` | AI post-trade review (optional) |
+| `emotion_notes` | `TEXT` | `NOT NULL DEFAULT ''` | Execution psychology / emotion notes |
+| `owner_notes` | `TEXT` | `NOT NULL DEFAULT ''` | Execution & post-trade notes |
+| `ai_review_json` | `TEXT` | `NULL` | Latest AI post-trade review envelope (optional) |
 | `opened_utc_ms` | `INTEGER` | `NOT NULL` | Trade open time |
 | `closed_utc_ms` | `INTEGER` | `NULL` | Trade close time |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Record creation |
 | `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last edit |
 
-- **Constraint:** `CHECK(NOT (paper_position_id IS NOT NULL AND live_position_id IS NOT NULL))`
-- **Index:** `idx_journal_opened ON journal_entries(symbol, opened_utc_ms DESC)`
+- **Constraint:** `CHECK(((CASE WHEN paper_position_id IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN backtest_trade_id IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN live_position_id IS NOT NULL THEN 1 ELSE 0 END)) <= 1)`
+- **Indexes:**
+  - `idx_journal_opened ON journal_entries(symbol, opened_utc_ms, id)`
+  - `idx_journal_environment ON journal_entries(environment, opened_utc_ms, id)`
 
-#### `attachments`
+#### `journal_attachments`
 Metadata for disk screenshots stored under `<LIQORA_DATA_DIR>/attachments/YYYY/MM/<id>.<ext>`.
 
 | Column | Type | Constraints | Notes |
@@ -657,6 +666,80 @@ Metadata for disk screenshots stored under `<LIQORA_DATA_DIR>/attachments/YYYY/M
 | `sha256` | `TEXT` | `NOT NULL` | File integrity digest |
 | `caption` | `TEXT` | `NOT NULL DEFAULT ''` | Optional caption |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Upload timestamp |
+
+#### `journal_ai_reviews`
+Versioned AI post-trade reviews keyed by `(journal_entry_id, prompt_version)` with provider provenance and degradation tracking.
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `journal_entry_id` | `TEXT` | `NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE` | Parent journal entry |
+| `prompt_version` | `TEXT` | `NOT NULL` | Versioned prompt template (`journal-review-v1`) |
+| `input_hash` | `TEXT` | `NOT NULL` | `SHA-256` input snapshot hash for cache invalidation |
+| `review_mode` | `TEXT` | `NOT NULL CHECK(review_mode IN ('DETERMINISTIC_ONLY','AI_ENRICHED'))` | Honest review mode |
+| `provider` | `TEXT` | `NOT NULL CHECK(provider IN ('gemini','ollama','deterministic-only'))` | Generating provider or fallback |
+| `model` | `TEXT` | `NOT NULL` | Model identifier |
+| `latency_ms` | `INTEGER` | `NOT NULL CHECK(latency_ms >= 0)` | Generation latency ms |
+| `degraded_reason` | `TEXT` | `NULL` | Sanitized degradation reason if fallback occurred |
+| `review_json` | `TEXT` | `NOT NULL` | Zod-validated `JournalPostTradeReviewStructured` JSON |
+| `token_usage_json` | `TEXT` | `NULL` | Optional `{ inputTokens, outputTokens }` JSON |
+| `generated_utc_ms` | `INTEGER` | `NOT NULL` | Generation timestamp |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Record creation |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last refresh timestamp |
+
+- **Indexes:**
+  - `UNIQUE idx_journal_ai_reviews_key ON journal_ai_reviews(journal_entry_id, prompt_version)`
+  - `idx_journal_ai_reviews_hash ON journal_ai_reviews(input_hash)`
+
+#### `alert_rules`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `name` | `TEXT` | `NOT NULL` | Rule label |
+| `event_type` | `TEXT` | `NOT NULL` | `SETUP_DETECTED`, `FEED_STALE`, `EMERGENCY_STOP_ENGAGED`, etc. |
+| `is_enabled` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK(is_enabled IN (0,1))` | Active flag |
+| `min_grade` | `TEXT` | `NULL CHECK(min_grade IS NULL OR min_grade IN ('A+','A','B'))` | Optional grade floor |
+| `symbols_json` | `TEXT` | `NOT NULL DEFAULT '[]'` | Optional symbol whitelist (`[]` = all) |
+| `channels_json` | `TEXT` | `NOT NULL` | Enabled channel flags (`inAppToast`, `audioChime`, `browserNotification`, `telegram`) |
+| `cooldown_ms` | `INTEGER` | `NOT NULL DEFAULT 60000 CHECK(cooldown_ms >= 0)` | Anti-storm transition cooldown |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last update |
+
+#### `alert_events`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `rule_id` | `TEXT` | `NULL REFERENCES alert_rules(id) ON DELETE SET NULL` | Matching rule |
+| `event_type` | `TEXT` | `NOT NULL` | Alert event discriminator |
+| `severity` | `TEXT` | `NOT NULL CHECK(severity IN ('INFO','WARNING','CRITICAL'))` | Severity level |
+| `symbol` | `TEXT` | `NULL` | Target symbol |
+| `tf` | `TEXT` | `NULL` | Target timeframe |
+| `dedup_key` | `TEXT` | `NULL` | Signal/order deduplication key |
+| `title` | `TEXT` | `NOT NULL` | Scrubbed alert title |
+| `message` | `TEXT` | `NOT NULL` | Scrubbed alert summary |
+| `screen_ref` | `TEXT` | `NULL` | Relative PWA route reference |
+| `payload_json` | `TEXT` | `NOT NULL` | Scrubbed metadata JSON (zero balances/secrets) |
+| `acknowledged` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK(acknowledged IN (0,1))` | Owner acknowledgement flag |
+| `acknowledged_utc_ms` | `INTEGER` | `NULL` | Acknowledgement time |
+| `occurred_utc_ms` | `INTEGER` | `NOT NULL` | Event timestamp |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Persistence timestamp |
+
+#### `alert_deliveries`
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `alert_event_id` | `TEXT` | `NOT NULL REFERENCES alert_events(id) ON DELETE CASCADE` | Parent alert event |
+| `channel` | `TEXT` | `NOT NULL CHECK(channel IN ('IN_APP_TOAST','AUDIO_CHIME','BROWSER_NOTIFICATION','TELEGRAM'))` | Delivery channel |
+| `status` | `TEXT` | `NOT NULL CHECK(status IN ('SENT','FAILED','SUPPRESSED_COOLDOWN','SKIPPED_DISABLED','SKIPPED_UNCONFIGURED'))` | Delivery outcome |
+| `attempt_count` | `INTEGER` | `NOT NULL DEFAULT 1 CHECK(attempt_count >= 0)` | Attempt counter |
+| `provider_message_id` | `TEXT` | `NULL` | Upstream Telegram `message_id` |
+| `error_message` | `TEXT` | `NULL` | Secret-redacted delivery error |
+| `suppressed_reason` | `TEXT` | `NULL` | Suppression / skip reason |
+| `dispatched_utc_ms` | `INTEGER` | `NOT NULL` | Dispatch attempt time |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Record creation |
 
 ---
 
@@ -779,7 +862,8 @@ If an external actor alters or deletes a historical row, boot verification detec
 | `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read), `audit_events` (append) | Backtesting Engine |
 | `PaperTradingRepo` | `paper_accounts`, `paper_account_resets`, `paper_orders`, `paper_positions`, `paper_fills`, `replay_sessions`, `risk_state (scope='PAPER')`, `audit_events` (append) | `PaperExecutionAdapter`, Paper Service, Replay |
 | `LiveTradingRepo` | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills`, `risk_state (scope='LIVE')` | `LiveExecutionAdapter` & Approval Orchestrator **only** |
-| `JournalRepo` | `journal_entries`, `attachments` | Trade Journal service |
+| `JournalRepo` | `journal_entries`, `journal_attachments`, `journal_ai_reviews`, `audit_events` (append) | Trade Journal service |
+| `AlertsRepo` | `alert_rules`, `alert_events`, `alert_deliveries`, `audit_events` (append) | Alert Dispatcher service |
 | `AuditRepo` | `audit_events` (insert + read-only query) | Event Bus sync audit subscriber |
 | `SettingsRepo` | `settings` + transactional `audit_events` insert | Settings API & boot loader |
 
@@ -802,7 +886,7 @@ Combined with `dependency-cruiser` boundaries (`ARCHITECTURE.md §4`), Paper Tra
 | `candles` (`15m`) | `2 years` (`730 days`) | Scheduled rolling delete on `open_time_utc_ms < now - 730d` |
 | `candles` (`1h`, `4h`, `1D`) | **Indefinite** | Retained for multi-year backtesting |
 | `strategies`, `strategy_versions`, `signals` | **Indefinite** | Retained for reproducibility |
-| `backtest_runs`, `backtest_trades`, `paper_*`, `live_*`, `journal_entries`, `attachments` | **Indefinite** | Owner-initiated archive/delete only (never touches `audit_events`) |
+| `backtest_runs`, `backtest_trades`, `paper_*`, `live_*`, `journal_entries`, `journal_attachments`, `journal_ai_reviews`, `alert_rules`, `alert_events`, `alert_deliveries` | **Indefinite** | Owner-initiated archive/delete only (never touches `audit_events`) |
 
 ### Online Backup Policy
 - **Strict Online API Only:** Backups execute exclusively via `better-sqlite3`'s `db.backup(destPath)` (or `VACUUM INTO`). Raw OS file copies (`cp`/`Copy-Item`) while WAL is active are **strictly forbidden** because they risk torn snapshots without `-wal` frames.
@@ -839,5 +923,5 @@ Combined with `dependency-cruiser` boundaries (`ARCHITECTURE.md §4`), Paper Tra
 | **Phase 4** | `signal_ai_explanations` (keyed by `(signal_id, prompt_version)`) + `AiExplanationReady`/`AiDegraded` audit events |
 | **Phase 5** | Custom user `strategies` & `strategy_versions` rows via Strategy Builder |
 | **Phase 6** | `backtest_runs`, `backtest_trades`, `paper_accounts`, `paper_account_resets`, `paper_orders`, `paper_positions`, `paper_fills`, `replay_sessions` |
-| **Phase 7** | `journal_entries`, `attachments` (plus disk `attachments/YYYY/MM/`) |
+| **Phase 7** | `journal_entries`, `journal_attachments`, `journal_ai_reviews`, `alert_rules`, `alert_events`, `alert_deliveries` (plus disk `attachments/YYYY/MM/`) |
 | **Phase 8** | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills` |

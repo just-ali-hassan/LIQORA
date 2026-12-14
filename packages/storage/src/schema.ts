@@ -601,3 +601,199 @@ export const replaySessions = sqliteTable(
     check('chk_replay_sessions_status', sql`${table.status} IN ('ACTIVE','PAUSED','COMPLETED')`),
   ],
 );
+
+export const journalEntries = sqliteTable(
+  'journal_entries',
+  {
+    id: text('id').primaryKey(),
+    environment: text('environment').notNull(),
+    signalId: text('signal_id').references(() => signals.id),
+    paperPositionId: text('paper_position_id').references(() => paperPositions.id),
+    backtestTradeId: text('backtest_trade_id').references(() => backtestTrades.id),
+    livePositionId: text('live_position_id'),
+    strategyVersionId: text('strategy_version_id').references(() => strategyVersions.id),
+    symbol: text('symbol').notNull(),
+    tf: text('tf').notNull(),
+    side: text('side'),
+    setupGrade: text('setup_grade'),
+    plannedJson: text('planned_json').notNull(),
+    actualJson: text('actual_json').notNull(),
+    ruleContextJson: text('rule_context_json').notNull(),
+    tagsJson: text('tags_json').notNull().default('[]'),
+    emotionNotes: text('emotion_notes').notNull().default(''),
+    ownerNotes: text('owner_notes').notNull().default(''),
+    aiReviewJson: text('ai_review_json'),
+    openedUtcMs: integer('opened_utc_ms').notNull(),
+    closedUtcMs: integer('closed_utc_ms'),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_journal_opened').on(table.symbol, table.openedUtcMs, table.id),
+    index('idx_journal_environment').on(table.environment, table.openedUtcMs, table.id),
+    check(
+      'chk_journal_entries_env',
+      sql`${table.environment} IN ('MANUAL','PAPER','BACKTEST','LIVE')`,
+    ),
+    check('chk_journal_entries_tf', sql`${table.tf} IN ('15m','1h','4h','1D')`),
+    check(
+      'chk_journal_entries_side',
+      sql`${table.side} IS NULL OR ${table.side} IN ('LONG','SHORT')`,
+    ),
+    check(
+      'chk_journal_entries_grade',
+      sql`${table.setupGrade} IS NULL OR ${table.setupGrade} IN ('A+','A','B','SKIP')`,
+    ),
+    check(
+      'chk_journal_entries_single_trade_link',
+      sql`((CASE WHEN ${table.paperPositionId} IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN ${table.backtestTradeId} IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN ${table.livePositionId} IS NOT NULL THEN 1 ELSE 0 END)) <= 1`,
+    ),
+  ],
+);
+
+export const journalAttachments = sqliteTable(
+  'journal_attachments',
+  {
+    id: text('id').primaryKey(),
+    journalEntryId: text('journal_entry_id')
+      .notNull()
+      .references(() => journalEntries.id, { onDelete: 'cascade' }),
+    relPath: text('rel_path').notNull().unique(),
+    mimeType: text('mime_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    sha256: text('sha256').notNull(),
+    caption: text('caption').notNull().default(''),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_journal_attachments_entry').on(table.journalEntryId, table.createdUtcMs),
+    check('chk_journal_attachments_mime', sql`${table.mimeType} IN ('image/png','image/webp')`),
+    check(
+      'chk_journal_attachments_size',
+      sql`${table.byteSize} > 0 AND ${table.byteSize} <= 10485760`,
+    ),
+  ],
+);
+
+export const journalAiReviews = sqliteTable(
+  'journal_ai_reviews',
+  {
+    id: text('id').primaryKey(),
+    journalEntryId: text('journal_entry_id')
+      .notNull()
+      .references(() => journalEntries.id, { onDelete: 'cascade' }),
+    promptVersion: text('prompt_version').notNull(),
+    inputHash: text('input_hash').notNull(),
+    reviewMode: text('review_mode').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    latencyMs: integer('latency_ms').notNull(),
+    degradedReason: text('degraded_reason'),
+    reviewJson: text('review_json').notNull(),
+    tokenUsageJson: text('token_usage_json'),
+    generatedUtcMs: integer('generated_utc_ms').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_journal_ai_reviews_key').on(table.journalEntryId, table.promptVersion),
+    index('idx_journal_ai_reviews_hash').on(table.inputHash),
+    check(
+      'chk_journal_ai_reviews_mode',
+      sql`${table.reviewMode} IN ('DETERMINISTIC_ONLY','AI_ENRICHED')`,
+    ),
+    check(
+      'chk_journal_ai_reviews_provider',
+      sql`${table.provider} IN ('gemini','ollama','deterministic-only')`,
+    ),
+    check('chk_journal_ai_reviews_latency', sql`${table.latencyMs} >= 0`),
+  ],
+);
+
+export const alertRules = sqliteTable(
+  'alert_rules',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    eventType: text('event_type').notNull(),
+    isEnabled: integer('is_enabled').notNull().default(1),
+    minGrade: text('min_grade'),
+    symbolsJson: text('symbols_json').notNull().default('[]'),
+    channelsJson: text('channels_json').notNull(),
+    cooldownMs: integer('cooldown_ms').notNull().default(60000),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_alert_rules_event').on(table.eventType, table.isEnabled),
+    check('chk_alert_rules_enabled', sql`${table.isEnabled} IN (0, 1)`),
+    check(
+      'chk_alert_rules_min_grade',
+      sql`${table.minGrade} IS NULL OR ${table.minGrade} IN ('A+','A','B')`,
+    ),
+    check('chk_alert_rules_cooldown', sql`${table.cooldownMs} >= 0`),
+  ],
+);
+
+export const alertEvents = sqliteTable(
+  'alert_events',
+  {
+    id: text('id').primaryKey(),
+    ruleId: text('rule_id').references(() => alertRules.id, { onDelete: 'set null' }),
+    eventType: text('event_type').notNull(),
+    severity: text('severity').notNull(),
+    symbol: text('symbol'),
+    tf: text('tf'),
+    dedupKey: text('dedup_key'),
+    title: text('title').notNull(),
+    message: text('message').notNull(),
+    screenRef: text('screen_ref'),
+    payloadJson: text('payload_json').notNull(),
+    acknowledged: integer('acknowledged').notNull().default(0),
+    acknowledgedUtcMs: integer('acknowledged_utc_ms'),
+    occurredUtcMs: integer('occurred_utc_ms').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_alert_events_occurred').on(table.occurredUtcMs, table.id),
+    index('idx_alert_events_type_symbol').on(table.eventType, table.symbol, table.occurredUtcMs),
+    index('idx_alert_events_dedup').on(table.dedupKey),
+    check('chk_alert_events_severity', sql`${table.severity} IN ('INFO','WARNING','CRITICAL')`),
+    check('chk_alert_events_ack', sql`${table.acknowledged} IN (0, 1)`),
+  ],
+);
+
+export const alertDeliveries = sqliteTable(
+  'alert_deliveries',
+  {
+    id: text('id').primaryKey(),
+    alertEventId: text('alert_event_id')
+      .notNull()
+      .references(() => alertEvents.id, { onDelete: 'cascade' }),
+    channel: text('channel').notNull(),
+    status: text('status').notNull(),
+    attemptCount: integer('attempt_count').notNull().default(1),
+    providerMessageId: text('provider_message_id'),
+    errorMessage: text('error_message'),
+    suppressedReason: text('suppressed_reason'),
+    dispatchedUtcMs: integer('dispatched_utc_ms').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_alert_deliveries_event').on(table.alertEventId),
+    index('idx_alert_deliveries_channel_status').on(
+      table.channel,
+      table.status,
+      table.dispatchedUtcMs,
+    ),
+    check(
+      'chk_alert_deliveries_channel',
+      sql`${table.channel} IN ('IN_APP_TOAST','AUDIO_CHIME','BROWSER_NOTIFICATION','TELEGRAM')`,
+    ),
+    check(
+      'chk_alert_deliveries_status',
+      sql`${table.status} IN ('SENT','FAILED','SUPPRESSED_COOLDOWN','SKIPPED_DISABLED','SKIPPED_UNCONFIGURED')`,
+    ),
+    check('chk_alert_deliveries_attempts', sql`${table.attemptCount} >= 0`),
+  ],
+);

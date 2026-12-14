@@ -76,4 +76,34 @@ export {
   type PersistedReplaySessionRecord,
   type UpdateReplaySessionStepInput,
 } from './repos/paper-trading-repo.js';
+export {
+  AttachmentStore,
+  AttachmentStoreError,
+  detectValidatedImageSignature,
+  type AttachmentStoreErrorCode,
+  type AttachmentStoreOptions,
+  type DetectedImageSignature,
+  type StoredAttachmentFile,
+} from './attachment-store.js';
+export {
+  JournalRepo,
+  JournalRepoError,
+  type AddJournalAttachmentInput,
+  type JournalAuditMeta,
+  type JournalRepoErrorCode,
+  type ListJournalEntriesOptions,
+  type ListJournalEntriesResult,
+  type SaveJournalAiReviewInput,
+} from './repos/journal-repo.js';
+export {
+  AlertsRepo,
+  AlertsRepoError,
+  type AlertsAuditMeta,
+  type AlertsRepoErrorCode,
+  type AppendAlertDeliveryInput,
+  type ListAlertRulesOptions,
+  type ListAlertsOptions,
+  type ListAlertsResult,
+  type RecordAlertEventInput,
+} from './repos/alerts-repo.js';
 export * as storageSchema from './schema.js';

@@ -8,6 +8,8 @@ import {
   type AiStatus,
   type Clock,
   type ExplainSignalInput,
+  type JournalAiReviewResult,
+  type ReviewJournalEntryInput,
   type TranslateStrategyRequest,
   type TranslateStrategyResult,
 } from '@liqora/contracts';
@@ -16,6 +18,11 @@ import {
   buildDeterministicFallbackExplanation,
   validateGroundedExplanation,
 } from './grounding-validator.js';
+import {
+  executeJournalReview,
+  type JournalReviewServiceOptions,
+  type ReviewJournalOptions,
+} from './journal-review.js';
 import { buildExplainSignalPrompt } from './prompt-builder.js';
 import { sanitizeAiErrorMessage } from './redaction.js';
 import {
@@ -385,6 +392,60 @@ export class AiExplanationService {
       rawInput,
       options,
     );
+  }
+
+  /**
+   * Generates a grounded post-trade journal review with Gemini -> Ollama failover and
+   * deterministic fallback (`INTEGRATIONS.md §7`).
+   */
+  async reviewJournalEntry(
+    rawInput: ReviewJournalEntryInput,
+    options: ReviewJournalOptions = {},
+  ): Promise<JournalAiReviewResult> {
+    return executeJournalReview(
+      {
+        clock: this.#clock,
+        geminiProvider: this.#geminiProvider,
+        ollamaProvider: this.#ollamaProvider,
+        geminiBreaker: this.#geminiBreaker,
+        ollamaBreaker: this.#ollamaBreaker,
+        requestTimeoutMs: this.#requestTimeoutMs,
+        tryConsumeDailyCall: () => {
+          this.#syncDailyBudget();
+          if (this.#dailyCallsUsed >= this.#dailyCallCap) {
+            return false;
+          }
+          this.#dailyCallsUsed += 1;
+          return true;
+        },
+        emitTelemetry: (event) => this.#emit(event),
+      },
+      rawInput,
+      options,
+    );
+  }
+}
+
+/**
+ * Standalone AI post-trade journal review coordinator sharing the same failover,
+ * circuit-breaker, daily budget, and grounding validation as `AiExplanationService`.
+ */
+export class JournalReviewService {
+  readonly #delegate: AiExplanationService;
+
+  constructor(options: JournalReviewServiceOptions) {
+    this.#delegate = new AiExplanationService(options);
+  }
+
+  getStatus(): AiServiceStatus {
+    return this.#delegate.getStatus();
+  }
+
+  reviewJournalEntry(
+    rawInput: ReviewJournalEntryInput,
+    options: ReviewJournalOptions = {},
+  ): Promise<JournalAiReviewResult> {
+    return this.#delegate.reviewJournalEntry(rawInput, options);
   }
 }
 

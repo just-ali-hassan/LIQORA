@@ -1,9 +1,10 @@
 const SENSITIVE_KEY_PATTERN =
-  /^(api[-_]?key|api[-_]?secret|secret|token|pin|pin[-_]?hash|passphrase|password|authorization|cookie|x-mbx-apikey|private[-_]?key)$/i;
+  /^(api[-_]?key|api[-_]?secret|secret|token|bot[-_]?token|telegram[-_]?bot[-_]?token|telegram[-_]?token|telegram[-_]?chat[-_]?id|chat[-_]?id|pin|pin[-_]?hash|passphrase|password|authorization|cookie|x-mbx-apikey|private[-_]?key)$/i;
 
 const SECRET_VALUE_PATTERNS: ReadonlyArray<RegExp> = [
   /\bAIza[0-9A-Za-z_-]{35,}\b/g,
-  /\b\d{8,10}:[A-Za-z0-9_-]{35,}\b/g,
+  /\b\d{6,12}:[A-Za-z0-9_-]{20,}\b/g,
+  /\/bot\d{6,12}:[A-Za-z0-9_-]{20,}/gi,
   /\bBearer\s+[A-Za-z0-9._-]{16,}\b/gi,
   /\bsk-[A-Za-z0-9]{20,}\b/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,

@@ -249,3 +249,25 @@ export function resolveBackendGeminiApiKey(
   const fromFile = fileEnv['GEMINI_API_KEY']?.trim();
   return fromFile && fromFile.length > 0 ? fromFile : undefined;
 }
+
+/**
+ * Resolves backend-only `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID` from process env or `.env.local`
+ * without ever attaching them to `BackendConfig`.
+ */
+export function resolveBackendTelegramConfig(
+  envFilePath: string = path.resolve(process.cwd(), '.env.local'),
+): { botToken?: string; chatId?: string } {
+  const procToken = process.env['TELEGRAM_BOT_TOKEN']?.trim();
+  const procChatId = process.env['TELEGRAM_CHAT_ID']?.trim();
+  const fileEnv = !procToken || !procChatId ? parseDotEnvFile(envFilePath) : {};
+
+  const botToken =
+    procToken && procToken.length > 0 ? procToken : fileEnv['TELEGRAM_BOT_TOKEN']?.trim();
+  const chatId =
+    procChatId && procChatId.length > 0 ? procChatId : fileEnv['TELEGRAM_CHAT_ID']?.trim();
+
+  return {
+    ...(botToken && botToken.length > 0 ? { botToken } : {}),
+    ...(chatId && chatId.length > 0 ? { chatId } : {}),
+  };
+}

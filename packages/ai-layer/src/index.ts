@@ -2,10 +2,19 @@ export {
   AiExplanationService,
   DEFAULT_AI_DAILY_CALL_CAP,
   DEFAULT_AI_REQUEST_TIMEOUT_MS,
+  JournalReviewService,
   StrategyTranslationService,
   type AiExplanationServiceOptions,
   type ExplainSignalOptions,
 } from './ai-service.js';
+export {
+  buildDeterministicFallbackJournalReview,
+  computeJournalReviewInputHash,
+  validateGroundedJournalReview,
+  type GroundedJournalReviewValidationResult,
+  type JournalReviewServiceOptions,
+  type ReviewJournalOptions,
+} from './journal-review.js';
 export {
   validateTranslatedStrategyDraft,
   type StrategyDraftValidationOutcome,
@@ -29,12 +38,16 @@ export {
 } from './grounding-validator.js';
 export {
   AI_EXPLANATION_RESPONSE_JSON_SCHEMA,
+  AI_JOURNAL_REVIEW_RESPONSE_JSON_SCHEMA,
   buildExplainSignalPrompt,
+  buildJournalReviewPrompt,
   buildTranslateStrategyPrompt,
   sanitizePromptText,
   SUPPORTED_EXPLAIN_PROMPT_VERSIONS,
+  SUPPORTED_JOURNAL_REVIEW_PROMPT_VERSIONS,
   SUPPORTED_TRANSLATE_PROMPT_VERSIONS,
   type BuiltExplainPrompt,
+  type BuiltJournalReviewPrompt,
   type BuiltTranslatePrompt,
 } from './prompt-builder.js';
 export {
