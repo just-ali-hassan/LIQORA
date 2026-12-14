@@ -1,5 +1,6 @@
-import { Bot, ExternalLink, Eye, Layers, Moon, Palette, Shield, Sun } from 'lucide-react';
+import { Bell, Bot, ExternalLink, Eye, Layers, Moon, Palette, Shield, Sun } from 'lucide-react';
 import { FEATURE_FLAGS } from '@liqora/contracts';
+import { useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
 import { TIMEZONE_OPTIONS } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 
@@ -11,11 +12,6 @@ const PLANNED_SETTINGS_SECTIONS = [
       'Configure per-trade risk (1%), concurrent exposure (2.5%), and daily/weekly tilt limits.',
   },
   {
-    title: 'Alert Channels & Outbound Telegram',
-    badge: FEATURE_FLAGS.JOURNAL_AND_ALERTS.plannedLabel,
-    description: 'Manage setup grade thresholds and scrubbed outbound notification delivery.',
-  },
-  {
     title: 'LAN PIN & Execution Policies',
     badge: FEATURE_FLAGS.APPROVAL_EXECUTION.plannedLabel,
     description:
@@ -24,7 +20,9 @@ const PLANNED_SETTINGS_SECTIONS = [
 ] as const;
 
 export function SettingsScreen() {
-  const { uiSettings, updateUi, systemStatus, systemHealth, settingsBundle } = useAppState();
+  const { uiSettings, updateUi, systemStatus, systemHealth, settingsBundle, setScreen } =
+    useAppState();
+  const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
   const aiStatus = systemHealth?.ai;
   const geminiConfigured =
     aiStatus?.gemini.configured ?? settingsBundle?.providers.gemini.configured ?? false;
@@ -236,6 +234,41 @@ export function SettingsScreen() {
             </div>
           )}
         </div>
+
+        {/* Alert Channels & Outbound Telegram (Phase 7 when flag enabled) */}
+        {journalAndAlertsEnabled && (
+          <div
+            className="rounded-[14px] border border-border-subtle bg-bg-surface p-5"
+            data-testid="settings-alerts-card"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-accent-strong" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-text-primary">
+                  Alert Channels &amp; Outbound Telegram
+                </h2>
+              </div>
+              <span className="rounded-full border border-border-strong bg-bg-elevated px-2.5 py-0.5 text-xs font-semibold text-accent-strong">
+                Phase 7
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs text-text-secondary">
+              Configure alert routing rules, delivery channels, and scrubbed outbound Telegram
+              status.
+            </p>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={() => setScreen('alerts')}
+                data-testid="settings-open-alerts-btn"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] border border-border-strong bg-bg-elevated px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-bg-overlay"
+              >
+                <Bell className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                <span>Manage Alert Rules &amp; Feed</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* About & Open-Source Licenses */}
         <div

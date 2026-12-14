@@ -1,16 +1,24 @@
 import { MoreHorizontal, X } from 'lucide-react';
-import { MOBILE_MORE_SCREEN_IDS, MOBILE_PRIMARY_TAB_IDS, SCREEN_MAP } from '../lib/screens.js';
+import { useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import {
+  SCREEN_MAP,
+  getVisibleMobileMoreScreenIds,
+  getVisibleMobilePrimaryTabIds,
+} from '../lib/screens.js';
 import { useAppState } from '../state/AppStateContext.js';
 import { SCREEN_ICONS } from './NavRail.js';
 
 export function BottomTabBar() {
   const { activeScreen, setScreen, zenMode, moreSheetOpen, setMoreSheetOpen } = useAppState();
+  const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
 
   if (zenMode) {
     return null;
   }
 
-  const isMoreActive = MOBILE_MORE_SCREEN_IDS.includes(activeScreen);
+  const primaryTabIds = getVisibleMobilePrimaryTabIds(journalAndAlertsEnabled);
+  const moreScreenIds = getVisibleMobileMoreScreenIds(journalAndAlertsEnabled);
+  const isMoreActive = moreScreenIds.includes(activeScreen);
 
   return (
     <>
@@ -19,7 +27,7 @@ export function BottomTabBar() {
         className="z-40 flex shrink-0 items-center justify-around border-t border-border-subtle bg-bg-surface px-1 pb-[env(safe-area-inset-bottom)] md:hidden"
         data-testid="mobile-bottom-tab-bar"
       >
-        {MOBILE_PRIMARY_TAB_IDS.map((screenId) => {
+        {primaryTabIds.map((screenId) => {
           const screen = SCREEN_MAP[screenId];
           const Icon = SCREEN_ICONS[screenId];
           const isActive = activeScreen === screenId;
@@ -76,7 +84,7 @@ export function BottomTabBar() {
               </button>
             </div>
             <div className="space-y-2">
-              {MOBILE_MORE_SCREEN_IDS.map((screenId) => {
+              {moreScreenIds.map((screenId) => {
                 const screen = SCREEN_MAP[screenId];
                 const Icon = SCREEN_ICONS[screenId];
                 const isActive = activeScreen === screenId;

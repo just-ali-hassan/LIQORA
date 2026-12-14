@@ -12,6 +12,7 @@ export interface WsViewTarget {
 
 export interface WsClientCallbacks {
   readonly initialView?: WsViewTarget;
+  readonly excludeTopics?: readonly WsTopic[];
   readonly onConnectionChange: (connected: boolean) => void;
   readonly onFrame: (frame: WsServerFrame) => void;
   readonly onResyncNeeded: (topic: WsTopic | 'reconnect') => void;
@@ -69,7 +70,8 @@ export function connectLiqoraWs(callbacks: WsClientCallbacks): WsClientHandle {
     }
     attempt = 0;
     callbacks.onConnectionChange(true);
-    const initialTopics: WsTopic[] = [...GLOBAL_TOPICS];
+    const excluded = new Set(callbacks.excludeTopics ?? []);
+    const initialTopics: WsTopic[] = GLOBAL_TOPICS.filter((topic) => !excluded.has(topic));
     if (activeView) {
       initialTopics.push(...buildViewTopics(activeView));
     }

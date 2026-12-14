@@ -1,6 +1,7 @@
 import {
   Activity,
   AlertTriangle,
+  Bell,
   CheckCircle2,
   Clock,
   Lock,
@@ -10,6 +11,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
+import { useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
 import {
   formatCompactProvenanceLabel,
   formatMobileFeedLabel,
@@ -31,7 +33,10 @@ export function SafetyStatusBar() {
     setDisarmDialogOpen,
     mobileStatusSheetOpen,
     setMobileStatusSheetOpen,
+    unreadAlertsCount,
+    setScreen,
   } = useAppState();
+  const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
 
   const mode = systemStatus?.mode ?? 'SIGNAL';
   const liveTradingEnabled = systemStatus?.liveTradingEnabled ?? false;
@@ -166,8 +171,28 @@ export function SafetyStatusBar() {
           )}
         </div>
 
-        {/* Right: Active Timezone Clock + Emergency Stop */}
+        {/* Right: Active Alerts Indicator (Phase 7 flag) + Timezone Clock + Emergency Stop */}
         <div className="flex shrink-0 items-center gap-2.5">
+          {journalAndAlertsEnabled && (
+            <button
+              type="button"
+              onClick={() => setScreen('alerts')}
+              aria-label={unreadAlertsCount > 0 ? `Alerts (${unreadAlertsCount} unread)` : 'Alerts'}
+              data-testid="header-alerts-indicator"
+              className="relative inline-flex items-center gap-1 rounded-sm border border-border-strong bg-bg-elevated px-2 py-0.5 text-xs font-medium text-text-primary hover:bg-bg-overlay"
+            >
+              <Bell className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              <span>Alerts</span>
+              {unreadAlertsCount > 0 && (
+                <span
+                  data-testid="header-alerts-unread-badge"
+                  className="tabular-nums rounded-full bg-danger px-1.5 py-0.2 text-[10px] font-bold text-danger-on-fill"
+                >
+                  {unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}
+                </span>
+              )}
+            </button>
+          )}
           <span
             className="tabular-nums inline-flex items-center gap-1.5 text-xs font-medium text-text-primary"
             data-testid="status-clock"
@@ -175,6 +200,26 @@ export function SafetyStatusBar() {
             <Clock className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />
             <span>{clockLabel}</span>
           </span>
+
+          {journalAndAlertsEnabled && (
+            <button
+              type="button"
+              onClick={() => setScreen('alerts')}
+              aria-label={unreadAlertsCount > 0 ? `Alerts (${unreadAlertsCount} unread)` : 'Alerts'}
+              data-testid="mobile-alerts-indicator"
+              className="relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-sm border border-border-subtle bg-bg-elevated text-text-primary"
+            >
+              <Bell className="h-4 w-4 text-accent" aria-hidden="true" />
+              {unreadAlertsCount > 0 && (
+                <span
+                  data-testid="mobile-alerts-unread-badge"
+                  className="tabular-nums absolute top-1 right-1 rounded-full bg-danger px-1 text-[9px] font-bold text-danger-on-fill"
+                >
+                  {unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {emergencyStopEngaged ? (
             <div className="flex items-center gap-1.5">
@@ -266,6 +311,26 @@ export function SafetyStatusBar() {
           />
           <span className="sr-only">Watchdog {watchdogStatus}, open safety status details</span>
         </button>
+
+        {journalAndAlertsEnabled && (
+          <button
+            type="button"
+            onClick={() => setScreen('alerts')}
+            aria-label={unreadAlertsCount > 0 ? `Alerts (${unreadAlertsCount} unread)` : 'Alerts'}
+            data-testid="mobile-alerts-indicator"
+            className="relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-sm border border-border-subtle bg-bg-elevated text-text-primary"
+          >
+            <Bell className="h-4 w-4 text-accent" aria-hidden="true" />
+            {unreadAlertsCount > 0 && (
+              <span
+                data-testid="mobile-alerts-unread-badge"
+                className="tabular-nums absolute top-1 right-1 rounded-full bg-danger px-1 text-[9px] font-bold text-danger-on-fill"
+              >
+                {unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}
+              </span>
+            )}
+          </button>
+        )}
 
         {emergencyStopEngaged ? (
           <button

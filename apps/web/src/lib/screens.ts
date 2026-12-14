@@ -8,6 +8,7 @@ export type ScreenId =
   | 'backtest'
   | 'paper'
   | 'journal'
+  | 'alerts'
   | 'execution'
   | 'settings';
 
@@ -125,7 +126,7 @@ export const SCREENS: readonly ScreenDefinition[] = [
     label: 'Trade Journal',
     mobileLabel: 'Journal',
     phase: 7,
-    activeInPhase1: false,
+    activeInPhase1: true,
     plannedBadge: FEATURE_FLAGS.JOURNAL_AND_ALERTS.plannedLabel,
     summary:
       'Filterable trade log with PNG/WebP chart snapshot attachments, planned-vs-actual diffs, and AI post-trade reviews.',
@@ -133,6 +134,22 @@ export const SCREENS: readonly ScreenDefinition[] = [
       'Magic-byte verified PNG/WebP screenshot attachments',
       'Execution review notes and strategy-tag analytics',
       'Scrubbed outbound Telegram alert history (zero account balances)',
+    ],
+    flag: FEATURE_FLAGS.JOURNAL_AND_ALERTS,
+  },
+  {
+    id: 'alerts',
+    label: 'Alerts & Rules',
+    mobileLabel: 'Alerts',
+    phase: 7,
+    activeInPhase1: true,
+    plannedBadge: FEATURE_FLAGS.JOURNAL_AND_ALERTS.plannedLabel,
+    summary:
+      'Local alert feed, unread status tracking, outbound Telegram delivery diagnostics, and alert routing rules.',
+    capabilities: [
+      'Real-time /ws alerts feed with acknowledge and dismiss actions',
+      'Configurable alert rules by event type, grade, symbol, and delivery channel',
+      'Scrubbed outbound Telegram status and test alert trigger',
     ],
     flag: FEATURE_FLAGS.JOURNAL_AND_ALERTS,
   },
@@ -182,6 +199,7 @@ export const MOBILE_PRIMARY_TAB_IDS: readonly ScreenId[] = [
 ];
 
 export const MOBILE_MORE_SCREEN_IDS: readonly ScreenId[] = [
+  'alerts',
   'execution',
   'strategy',
   'backtest',
@@ -191,10 +209,48 @@ export const MOBILE_MORE_SCREEN_IDS: readonly ScreenId[] = [
 
 export const DEFAULT_SCREEN_ID: ScreenId = 'chart';
 
-export function parseScreenFromHash(hash: string): ScreenId {
-  const cleaned = hash.replace(/^#\/?/, '').trim().toLowerCase();
-  if (cleaned in SCREEN_MAP) {
-    return cleaned as ScreenId;
+export function isJournalAlertsScreen(screenId: ScreenId): boolean {
+  return screenId === 'journal' || screenId === 'alerts';
+}
+
+export function isScreenVisible(screenId: ScreenId, journalAndAlertsEnabled: boolean): boolean {
+  if (!journalAndAlertsEnabled && isJournalAlertsScreen(screenId)) {
+    return false;
+  }
+  return true;
+}
+
+export function getVisibleScreens(journalAndAlertsEnabled: boolean): readonly ScreenDefinition[] {
+  return SCREENS.filter((screen) => isScreenVisible(screen.id, journalAndAlertsEnabled));
+}
+
+export function getVisibleMobilePrimaryTabIds(
+  journalAndAlertsEnabled: boolean,
+): readonly ScreenId[] {
+  return MOBILE_PRIMARY_TAB_IDS.filter((id) => isScreenVisible(id, journalAndAlertsEnabled));
+}
+
+export function getVisibleMobileMoreScreenIds(
+  journalAndAlertsEnabled: boolean,
+): readonly ScreenId[] {
+  return MOBILE_MORE_SCREEN_IDS.filter((id) => isScreenVisible(id, journalAndAlertsEnabled));
+}
+
+export function guardScreenRoute(screenId: ScreenId, journalAndAlertsEnabled: boolean): ScreenId {
+  return isScreenVisible(screenId, journalAndAlertsEnabled) ? screenId : DEFAULT_SCREEN_ID;
+}
+
+export function parseScreenFromHash(hash: string, pathname = ''): ScreenId {
+  const cleanedHash = hash.replace(/^#\/?/, '').trim().toLowerCase();
+  if (cleanedHash in SCREEN_MAP) {
+    return cleanedHash as ScreenId;
+  }
+  const cleanedPath = pathname
+    .replace(/^\/+|\/+$/g, '')
+    .trim()
+    .toLowerCase();
+  if (cleanedPath in SCREEN_MAP) {
+    return cleanedPath as ScreenId;
   }
   return DEFAULT_SCREEN_ID;
 }

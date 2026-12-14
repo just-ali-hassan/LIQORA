@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Command, Eye, Keyboard, Moon, ShieldAlert, Sun, X } from 'lucide-react';
+import { useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
 import { formatCompactProvenanceLabel } from '../lib/provenance.js';
-import { SCREENS } from '../lib/screens.js';
+import { getVisibleScreens } from '../lib/screens.js';
 import { TIMEZONE_OPTIONS } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 import { SCREEN_ICONS } from './NavRail.js';
@@ -40,6 +41,7 @@ export function CommandPalette() {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
 
   useEffect(() => {
     if (commandPaletteOpen) {
@@ -85,17 +87,19 @@ export function CommandPalette() {
       },
     }));
 
-    const navActions: PaletteAction[] = SCREENS.map((screen) => ({
-      id: `nav-${screen.id}`,
-      group: 'Navigation',
-      label: `Go to ${screen.label}`,
-      keywords: `${screen.id} ${screen.label} ${screen.plannedBadge}`,
-      badge: screen.plannedBadge,
-      run: () => {
-        setScreen(screen.id);
-        setCommandPaletteOpen(false);
-      },
-    }));
+    const navActions: PaletteAction[] = getVisibleScreens(journalAndAlertsEnabled).map(
+      (screen) => ({
+        id: `nav-${screen.id}`,
+        group: 'Navigation',
+        label: `Go to ${screen.label}`,
+        keywords: `${screen.id} ${screen.label} ${screen.plannedBadge}`,
+        badge: screen.phase === 7 && journalAndAlertsEnabled ? 'Phase 7' : screen.plannedBadge,
+        run: () => {
+          setScreen(screen.id);
+          setCommandPaletteOpen(false);
+        },
+      }),
+    );
 
     const tzActions: PaletteAction[] = TIMEZONE_OPTIONS.map((tz) => ({
       id: `tz-${tz.value}`,
@@ -223,6 +227,7 @@ export function CommandPalette() {
     updateUi,
     watchlist,
     zenMode,
+    journalAndAlertsEnabled,
   ]);
 
   const filtered = useMemo(() => {

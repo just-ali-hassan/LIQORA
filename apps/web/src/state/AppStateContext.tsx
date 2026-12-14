@@ -22,10 +22,13 @@ import {
   WsSignalsDeltaSchema,
   z,
   type AiExplanationResult,
+  type AlertEvent,
+  type AlertRule,
   type AnalysisSnapshotPayload,
   type Candle,
   type DataProvenance,
   type DisplayTimezone,
+  type JournalEntry,
   type MarketProviderInfo,
   type PaperAccountResetRequest,
   type PaperFill,
@@ -82,10 +85,17 @@ import {
   type PaperAccountWithRisk,
   type PlacePaperOrderResponse,
 } from '../lib/api.js';
-import { DEFAULT_SCREEN_ID, parseScreenFromHash, type ScreenId } from '../lib/screens.js';
+import { FeatureFlagsContext, selectJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import {
+  DEFAULT_SCREEN_ID,
+  guardScreenRoute,
+  parseScreenFromHash,
+  type ScreenId,
+} from '../lib/screens.js';
 import { cycleTimezone } from '../lib/timezone.js';
 import { connectLiqoraWs, type WsClientHandle } from '../lib/ws-client.js';
 import { applyThemeToDocument } from '../theme/tokens.js';
+import { useJournalAlertsState, type JournalAlertsSlice } from './useJournalAlertsState.js';
 
 export interface ToastItem {
   readonly id: string;
@@ -100,7 +110,9 @@ export interface StrategyDisplayInfo {
   readonly isDefault: boolean;
 }
 
-export interface AppStateContextValue {
+export interface AppStateContextValue extends JournalAlertsSlice {
+  readonly journalAndAlertsEnabled: boolean;
+  readonly isOffline: boolean;
   readonly activeScreen: ScreenId;
   readonly setScreen: (screen: ScreenId) => void;
   readonly uiSettings: UiSettings;
@@ -338,6 +350,7 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 export interface AppStateProviderProps {
   readonly children: ReactNode;
   readonly disableNetworkBootstrap?: boolean;
+  readonly journalAndAlertsEnabled?: boolean;
   readonly initialScreen?: ScreenId;
   readonly initialSystemStatus?: SystemStatus | null;
   readonly initialSystemHealth?: SystemHealth | null;
@@ -351,11 +364,15 @@ export interface AppStateProviderProps {
   readonly initialPaperOrders?: readonly PaperOrder[];
   readonly initialPaperPositions?: readonly PaperPosition[];
   readonly initialPaperFills?: readonly PaperFill[];
+  readonly initialJournalEntries?: readonly JournalEntry[];
+  readonly initialAlerts?: readonly AlertEvent[];
+  readonly initialAlertRules?: readonly AlertRule[];
 }
 
 export function AppStateProvider({
   children,
   disableNetworkBootstrap = false,
+  journalAndAlertsEnabled: journalAndAlertsOverride,
   initialScreen,
   initialSystemStatus = null,
   initialSystemHealth = null,
@@ -369,13 +386,23 @@ export function AppStateProvider({
   initialPaperOrders = [],
   initialPaperPositions = [],
   initialPaperFills = [],
+  initialJournalEntries = [],
+  initialAlerts = [],
+  initialAlertRules = [],
 }: AppStateProviderProps) {
+  const journalAndAlertsEnabled = selectJournalAndAlertsEnabled(journalAndAlertsOverride);
+
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false,
+  );
+
   const [activeScreen, setActiveScreen] = useState<ScreenId>(() => {
     if (initialScreen) {
-      return initialScreen;
+      return guardScreenRoute(initialScreen, journalAndAlertsEnabled);
     }
-    if (typeof window !== 'undefined' && window.location.hash.length > 0) {
-      return parseScreenFromHash(window.location.hash);
+    if (typeof window !== 'undefined') {
+      const parsed = parseScreenFromHash(window.location.hash, window.location.pathname);
+      return guardScreenRoute(parsed, journalAndAlertsEnabled);
     }
     return DEFAULT_SCREEN_ID;
   });
@@ -495,6 +522,31 @@ export function AppStateProvider({
     [dismissToast],
   );
 
+  const journalAlertsSlice = useJournalAlertsState({
+    enabled: journalAndAlertsEnabled,
+    disableNetworkBootstrap,
+    isOffline,
+    initialJournalEntries,
+    initialAlerts,
+    initialAlertRules,
+    pushToast,
+  });
+
+  // Track browser online / offline state for PWA read-only fallback
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   // Sync theme tokens & data-theme attribute on document
   useEffect(() => {
     applyThemeToDocument(uiSettings.theme, uiSettings.colorBlindMode);
@@ -533,28 +585,47 @@ export function AppStateProvider({
     return () => clearInterval(timer);
   }, []);
 
-  // Hash navigation sync
+  // Hash navigation sync + guarded route enforcement
   useEffect(() => {
     if (typeof window === 'undefined') {
       return;
     }
+    const parsedInitial = parseScreenFromHash(window.location.hash, window.location.pathname);
+    const guardedInitial = guardScreenRoute(parsedInitial, journalAndAlertsEnabled);
+    if (parsedInitial !== guardedInitial) {
+      window.history.replaceState(null, '', `#/${guardedInitial}`);
+    }
+
     const onHashChange = () => {
-      setActiveScreen(parseScreenFromHash(window.location.hash));
+      const next = parseScreenFromHash(window.location.hash, window.location.pathname);
+      const guarded = guardScreenRoute(next, journalAndAlertsEnabled);
+      if (next !== guarded) {
+        window.history.replaceState(null, '', `#/${guarded}`);
+      }
+      setActiveScreen(guarded);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [journalAndAlertsEnabled]);
 
-  const setScreen = useCallback((screen: ScreenId) => {
-    setActiveScreen(screen);
-    setMoreSheetOpen(false);
-    if (typeof window !== 'undefined') {
-      const targetHash = `#/${screen}`;
-      if (window.location.hash !== targetHash) {
-        window.history.pushState(null, '', targetHash);
+  useEffect(() => {
+    setActiveScreen((prev) => guardScreenRoute(prev, journalAndAlertsEnabled));
+  }, [journalAndAlertsEnabled]);
+
+  const setScreen = useCallback(
+    (screen: ScreenId) => {
+      const guarded = guardScreenRoute(screen, journalAndAlertsEnabled);
+      setActiveScreen(guarded);
+      setMoreSheetOpen(false);
+      if (typeof window !== 'undefined') {
+        const targetHash = `#/${guarded}`;
+        if (window.location.hash !== targetHash) {
+          window.history.pushState(null, '', targetHash);
+        }
       }
-    }
-  }, []);
+    },
+    [journalAndAlertsEnabled],
+  );
 
   const toggleZenMode = useCallback(() => {
     setZenMode((prev) => !prev);
@@ -1051,6 +1122,8 @@ export function AppStateProvider({
     [disableNetworkBootstrap, refreshPaperState],
   );
 
+  const { refreshAlertsState, refreshJournalEntries, handleAlertWsDelta } = journalAlertsSlice;
+
   const refreshBootstrap = useCallback(async () => {
     if (disableNetworkBootstrap) {
       return;
@@ -1080,6 +1153,9 @@ export function AppStateProvider({
       }
       setUiSettings(settings.settings.ui);
       setBackendError(null);
+      if (journalAndAlertsEnabled) {
+        void refreshAlertsState();
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unable to reach local LIQORA backend.';
@@ -1087,7 +1163,7 @@ export function AppStateProvider({
     } finally {
       setIsBootstrapping(false);
     }
-  }, [disableNetworkBootstrap]);
+  }, [disableNetworkBootstrap, journalAndAlertsEnabled, refreshAlertsState]);
 
   // Initial REST bootstrap + multiplexed /ws subscription
   useEffect(() => {
@@ -1282,6 +1358,11 @@ export function AppStateProvider({
         return;
       }
 
+      if (frame.topic === 'alerts') {
+        handleAlertWsDelta(frame.data);
+        return;
+      }
+
       if (frame.topic.startsWith('market:')) {
         const [, topicSymbol, topicTf] = frame.topic.split(':');
         const current = activeViewRef.current;
@@ -1315,6 +1396,7 @@ export function AppStateProvider({
 
     const wsClient = connectLiqoraWs({
       initialView: activeViewRef.current,
+      excludeTopics: journalAndAlertsEnabled ? [] : ['alerts'],
       onConnectionChange: setWsConnected,
       onFrame: handleFrame,
       onResyncNeeded: (topic) => {
@@ -1331,7 +1413,14 @@ export function AppStateProvider({
       wsClient.disconnect();
       wsClientRef.current = null;
     };
-  }, [disableNetworkBootstrap, loadChartCandles, refreshBootstrap, refreshDiagnostics]);
+  }, [
+    disableNetworkBootstrap,
+    handleAlertWsDelta,
+    journalAndAlertsEnabled,
+    loadChartCandles,
+    refreshBootstrap,
+    refreshDiagnostics,
+  ]);
 
   useEffect(() => {
     if (disableNetworkBootstrap) {
@@ -1348,11 +1437,18 @@ export function AppStateProvider({
     } else if (activeScreen === 'paper') {
       void refreshStrategies();
       void refreshPaperState();
+    } else if (activeScreen === 'journal' && journalAndAlertsEnabled) {
+      void refreshJournalEntries();
+    } else if (activeScreen === 'alerts' && journalAndAlertsEnabled) {
+      void refreshAlertsState();
     }
   }, [
     activeScreen,
     disableNetworkBootstrap,
+    journalAndAlertsEnabled,
+    refreshAlertsState,
     refreshDiagnostics,
+    refreshJournalEntries,
     refreshPaperState,
     refreshSignals,
     refreshStrategies,
@@ -1603,6 +1699,9 @@ export function AppStateProvider({
 
   const value = useMemo<AppStateContextValue>(
     () => ({
+      journalAndAlertsEnabled,
+      isOffline,
+      ...journalAlertsSlice,
       activeScreen,
       setScreen,
       uiSettings,
@@ -1770,10 +1869,17 @@ export function AppStateProvider({
       watchlist,
       wsConnected,
       zenMode,
+      journalAndAlertsEnabled,
+      isOffline,
+      journalAlertsSlice,
     ],
   );
 
-  return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
+  return (
+    <FeatureFlagsContext.Provider value={journalAndAlertsEnabled}>
+      <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+    </FeatureFlagsContext.Provider>
+  );
 }
 
 export function useAppState(): AppStateContextValue {

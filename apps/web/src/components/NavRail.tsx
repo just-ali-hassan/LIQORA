@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bell,
   BookOpen,
   CandlestickChart,
   FlaskConical,
@@ -10,7 +11,8 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { SCREENS, type ScreenId } from '../lib/screens.js';
+import { useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import { getVisibleScreens, type ScreenId } from '../lib/screens.js';
 import { useAppState } from '../state/AppStateContext.js';
 
 export const SCREEN_ICONS: Record<ScreenId, LucideIcon> = {
@@ -21,16 +23,20 @@ export const SCREEN_ICONS: Record<ScreenId, LucideIcon> = {
   backtest: FlaskConical,
   paper: Wallet,
   journal: BookOpen,
+  alerts: Bell,
   execution: ShieldCheck,
   settings: Settings,
 };
 
 export function NavRail() {
-  const { activeScreen, setScreen, zenMode } = useAppState();
+  const { activeScreen, setScreen, zenMode, unreadAlertsCount } = useAppState();
+  const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
 
   if (zenMode) {
     return null;
   }
+
+  const visibleScreens = getVisibleScreens(journalAndAlertsEnabled);
 
   return (
     <nav
@@ -39,17 +45,19 @@ export function NavRail() {
       data-testid="desktop-nav-rail"
     >
       <div className="flex w-full flex-col items-center gap-1.5 px-1.5">
-        {SCREENS.map((screen) => {
+        {visibleScreens.map((screen) => {
           const Icon = SCREEN_ICONS[screen.id];
           const isActive = activeScreen === screen.id;
+          const badgeLabel =
+            screen.phase === 7 && journalAndAlertsEnabled ? 'Phase 7' : screen.plannedBadge;
           return (
             <div key={screen.id} className="relative">
               <button
                 type="button"
                 onClick={() => setScreen(screen.id)}
                 aria-current={isActive ? 'page' : undefined}
-                aria-label={`${screen.label} (${screen.plannedBadge})`}
-                title={`${screen.label} — ${screen.plannedBadge}`}
+                aria-label={`${screen.label} (${badgeLabel})`}
+                title={`${screen.label} — ${badgeLabel}`}
                 data-testid={`nav-rail-${screen.id}`}
                 className={`flex h-11 w-11 items-center justify-center rounded-[10px] border transition-colors ${
                   isActive
@@ -59,6 +67,14 @@ export function NavRail() {
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />
               </button>
+              {screen.id === 'alerts' && journalAndAlertsEnabled && unreadAlertsCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="tabular-nums pointer-events-none absolute top-1 right-1 rounded-full bg-danger px-1 text-[9px] font-bold text-danger-on-fill"
+                >
+                  {unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}
+                </span>
+              )}
               {!screen.activeInPhase1 && (
                 <span
                   aria-hidden="true"
@@ -74,7 +90,7 @@ export function NavRail() {
 
       <div className="px-1 text-center">
         <span className="tabular-nums text-[10px] font-semibold tracking-wider text-text-muted">
-          P6
+          {journalAndAlertsEnabled ? 'P7' : 'P6'}
         </span>
       </div>
     </nav>

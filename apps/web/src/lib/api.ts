@@ -1,12 +1,25 @@
 import {
   AI_EXPLAIN_PROMPT_VERSION,
+  AI_JOURNAL_REVIEW_PROMPT_VERSION,
   AiExplanationResultSchema,
+  AlertEventSchema,
+  AlertListResponseSchema,
+  AlertRuleListResponseSchema,
+  AlertRuleSchema,
   AnalysisSnapshotPayloadSchema,
   ApiErrorResponseSchema,
   BacktestRunDetailSchema,
   BacktestRunsListResponseSchema,
   BacktestTradesListResponseSchema,
   DataProvenanceSchema,
+  DeleteAlertRuleResponseSchema,
+  DeleteAttachmentResponseSchema,
+  DeleteJournalEntryResponseSchema,
+  DismissAlertResponseSchema,
+  JournalAiReviewResultSchema,
+  JournalAttachmentDescriptorSchema,
+  JournalEntrySchema,
+  JournalListResponseSchema,
   MarketCandlesResponseSchema,
   MarketProviderInfoSchema,
   MarketSnapshotSchema,
@@ -30,12 +43,18 @@ import {
   StrategyVersionRecordSchema,
   SystemHealthSchema,
   SystemStatusSchema,
+  TelegramStatusResponseSchema,
+  TestAlertResponseSchema,
   TranslateStrategyResultSchema,
   ValidateStrategyResponseSchema,
   WatchlistItemSchema,
   apiSuccessSchema,
   z,
   type AiExplanationResult,
+  type AlertEvent,
+  type AlertEventType,
+  type AlertRule,
+  type AlertSeverity,
   type AnalysisSnapshotPayload,
   type BacktestRunDetail,
   type BacktestRunSummary,
@@ -43,11 +62,22 @@ import {
   type ClientOrderId,
   type CloneStrategyRequest,
   type ClosePaperPositionRequest,
+  type CreateAlertRuleRequest,
   type CreateBacktestRequest,
+  type CreateJournalEntryRequest,
   type CreateReplaySessionRequest,
   type CreateStrategyRequest,
   type CreateStrategyVersionRequest,
   type DataProvenance,
+  type DeleteAlertRuleResponse,
+  type DeleteAttachmentResponse,
+  type DeleteJournalEntryResponse,
+  type DismissAlertResponse,
+  type JournalAiReviewResult,
+  type JournalAttachmentDescriptor,
+  type JournalEntry,
+  type JournalEnvironment,
+  type JournalOutcome,
   type MarketCandlesResponse,
   type MarketProviderInfo,
   type MarketSnapshot,
@@ -71,10 +101,15 @@ import {
   type StrategyVersionRecord,
   type SystemHealth,
   type SystemStatus,
+  type TelegramStatusResponse,
+  type TestAlertRequest,
+  type TestAlertResponse,
   type Timeframe,
   type TranslateStrategyRequest,
   type TranslateStrategyResult,
   type UiSettings,
+  type UpdateAlertRuleRequest,
+  type UpdateJournalEntryRequest,
   type UpdateStrategyRequest,
   type ValidateStrategyRequest,
   type ValidateStrategyResponse,
@@ -110,17 +145,34 @@ async function requestJsonWithMeta<TData>(
   init?: RequestInit,
 ): Promise<{ data: TData; nextCursor: string | null }> {
   const headers = new Headers(init?.headers);
-  if (init?.body !== undefined && !headers.has('Content-Type')) {
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
+  if (init?.body !== undefined && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(path, {
-    ...init,
-    cache: 'no-store',
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      cache: 'no-store',
+      headers,
+    });
+  } catch (err) {
+    const offlineMsg =
+      typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'Offline mode — network request unavailable.'
+        : err instanceof Error && err.message.trim().length > 0
+          ? err.message
+          : 'Network error communicating with local LIQORA backend.';
+    throw new ApiClientError('NETWORK_ERROR', offlineMsg, 0);
+  }
 
-  const payload = (await response.json()) as unknown;
+  let payload: unknown;
+  try {
+    payload = (await response.json()) as unknown;
+  } catch {
+    payload = null;
+  }
 
   if (!response.ok) {
     const retryHeader = response.headers.get('Retry-After');
@@ -735,5 +787,271 @@ export function overridePaperTilt(reason: string): Promise<SafetyStateResponse> 
       confirmationPhrase: 'OVERRIDE_TILT',
       reason,
     }),
+  });
+}
+
+// ============================================================================
+// Phase 7 — Trade Journal, Attachments & Alerts (`API.md §5.9–5.10`)
+// ============================================================================
+
+export interface FetchJournalParams {
+  readonly cursor?: string;
+  readonly limit?: number;
+  readonly symbol?: string;
+  readonly environment?: JournalEnvironment;
+  readonly grade?: SetupGrade;
+  readonly tag?: string;
+  readonly strategyVersionId?: string;
+  readonly outcome?: JournalOutcome;
+  readonly fromUtcMs?: number;
+  readonly toUtcMs?: number;
+}
+
+export interface JournalListPage {
+  readonly items: JournalEntry[];
+  readonly nextCursor: string | null;
+}
+
+export async function fetchJournalEntries(
+  query: FetchJournalParams = {},
+): Promise<JournalListPage> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.symbol !== undefined && query.symbol.trim().length > 0) {
+    params.set('symbol', query.symbol.trim().toUpperCase());
+  }
+  if (query.environment !== undefined) {
+    params.set('environment', query.environment);
+  }
+  if (query.grade !== undefined) {
+    params.set('grade', query.grade);
+  }
+  if (query.tag !== undefined && query.tag.trim().length > 0) {
+    params.set('tag', query.tag.trim());
+  }
+  if (query.strategyVersionId !== undefined) {
+    params.set('strategyVersionId', query.strategyVersionId);
+  }
+  if (query.outcome !== undefined) {
+    params.set('outcome', query.outcome);
+  }
+  if (query.fromUtcMs !== undefined) {
+    params.set('fromUtcMs', String(query.fromUtcMs));
+  }
+  if (query.toUtcMs !== undefined) {
+    params.set('toUtcMs', String(query.toUtcMs));
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/journal?${qs}` : '/api/v1/journal',
+    JournalListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function fetchJournalEntryById(id: string): Promise<JournalEntry> {
+  return requestJson(`/api/v1/journal/${encodeURIComponent(id)}`, JournalEntrySchema);
+}
+
+export function createJournalEntry(payload: CreateJournalEntryRequest): Promise<JournalEntry> {
+  return requestJson('/api/v1/journal', JournalEntrySchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateJournalEntry(
+  id: string,
+  payload: UpdateJournalEntryRequest,
+): Promise<JournalEntry> {
+  return requestJson(`/api/v1/journal/${encodeURIComponent(id)}`, JournalEntrySchema, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteJournalEntry(id: string): Promise<DeleteJournalEntryResponse> {
+  return requestJson(
+    `/api/v1/journal/${encodeURIComponent(id)}`,
+    DeleteJournalEntryResponseSchema,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+export function requestJournalAiReview(
+  id: string,
+  options: { readonly promptVersion?: string; readonly forceRefresh?: boolean } = {},
+): Promise<JournalAiReviewResult> {
+  return requestJson(
+    `/api/v1/journal/${encodeURIComponent(id)}/review`,
+    JournalAiReviewResultSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        promptVersion: options.promptVersion ?? AI_JOURNAL_REVIEW_PROMPT_VERSION,
+        forceRefresh: options.forceRefresh ?? false,
+      }),
+    },
+  );
+}
+
+export function uploadJournalAttachment(
+  entryId: string,
+  file: File,
+  caption = '',
+): Promise<JournalAttachmentDescriptor> {
+  const form = new FormData();
+  if (caption.trim().length > 0) {
+    form.append('caption', caption.trim().slice(0, 300));
+  }
+  form.append('file', file);
+  return requestJson(
+    `/api/v1/journal/${encodeURIComponent(entryId)}/attachments`,
+    JournalAttachmentDescriptorSchema,
+    {
+      method: 'POST',
+      body: form,
+    },
+  );
+}
+
+export function getJournalAttachmentUrl(attachmentId: string): string {
+  return `/api/v1/attachments/${encodeURIComponent(attachmentId)}`;
+}
+
+export function deleteJournalAttachment(attachmentId: string): Promise<DeleteAttachmentResponse> {
+  return requestJson(
+    `/api/v1/attachments/${encodeURIComponent(attachmentId)}`,
+    DeleteAttachmentResponseSchema,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+export interface FetchAlertsParams {
+  readonly cursor?: string;
+  readonly limit?: number;
+  readonly eventType?: AlertEventType;
+  readonly severity?: AlertSeverity;
+  readonly acknowledged?: boolean;
+}
+
+export interface AlertsListPage {
+  readonly items: AlertEvent[];
+  readonly nextCursor: string | null;
+}
+
+export async function fetchAlerts(query: FetchAlertsParams = {}): Promise<AlertsListPage> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.eventType !== undefined) {
+    params.set('eventType', query.eventType);
+  }
+  if (query.severity !== undefined) {
+    params.set('severity', query.severity);
+  }
+  if (query.acknowledged !== undefined) {
+    params.set('acknowledged', query.acknowledged ? 'true' : 'false');
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/alerts?${qs}` : '/api/v1/alerts',
+    AlertListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function acknowledgeAlert(id: string): Promise<AlertEvent> {
+  return requestJson(`/api/v1/alerts/${encodeURIComponent(id)}/acknowledge`, AlertEventSchema, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function dismissAlert(id: string): Promise<DismissAlertResponse> {
+  return requestJson(
+    `/api/v1/alerts/${encodeURIComponent(id)}/dismiss`,
+    DismissAlertResponseSchema,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    },
+  );
+}
+
+export interface FetchAlertRulesParams {
+  readonly enabledOnly?: boolean;
+  readonly eventType?: AlertEventType;
+}
+
+export async function fetchAlertRules(query: FetchAlertRulesParams = {}): Promise<AlertRule[]> {
+  const params = new URLSearchParams();
+  if (query.enabledOnly !== undefined) {
+    params.set('enabledOnly', query.enabledOnly ? 'true' : 'false');
+  }
+  if (query.eventType !== undefined) {
+    params.set('eventType', query.eventType);
+  }
+  const qs = params.toString();
+  const res = await requestJson(
+    qs.length > 0 ? `/api/v1/alert-rules?${qs}` : '/api/v1/alert-rules',
+    AlertRuleListResponseSchema,
+  );
+  return res.items;
+}
+
+export function createAlertRule(payload: CreateAlertRuleRequest): Promise<AlertRule> {
+  return requestJson('/api/v1/alert-rules', AlertRuleSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAlertRule(id: string, payload: UpdateAlertRuleRequest): Promise<AlertRule> {
+  return requestJson(`/api/v1/alert-rules/${encodeURIComponent(id)}`, AlertRuleSchema, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAlertRule(id: string): Promise<DeleteAlertRuleResponse> {
+  return requestJson(
+    `/api/v1/alert-rules/${encodeURIComponent(id)}`,
+    DeleteAlertRuleResponseSchema,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+export function fetchTelegramStatus(): Promise<TelegramStatusResponse> {
+  return requestJson('/api/v1/alerts/telegram/status', TelegramStatusResponseSchema);
+}
+
+export function dispatchTestAlert(
+  payload: TestAlertRequest = { severity: 'INFO' },
+): Promise<TestAlertResponse> {
+  return requestJson('/api/v1/alerts/test', TestAlertResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }

@@ -1,7 +1,9 @@
+import { AlertsScreen } from './components/AlertsScreen.js';
 import { BacktestingScreen } from './components/BacktestingScreen.js';
 import { BottomTabBar } from './components/BottomTabBar.js';
 import { ChartWorkspaceSlot } from './components/ChartWorkspaceSlot.js';
 import { CommandPalette } from './components/CommandPalette.js';
+import { JournalScreen } from './components/JournalScreen.js';
 import { NavRail } from './components/NavRail.js';
 import { OverviewScreen } from './components/OverviewScreen.js';
 import { PaperTradingScreen } from './components/PaperTradingScreen.js';
@@ -13,6 +15,7 @@ import { SignalDetailsScreen } from './components/SignalDetailsScreen.js';
 import { StrategyBuilderScreen } from './components/StrategyBuilderScreen.js';
 import { ToastContainer } from './components/ToastContainer.js';
 import { TypedConfirmDialog } from './components/TypedConfirmDialog.js';
+import { useJournalAndAlertsEnabled } from './lib/feature-flags.js';
 import { SCREEN_MAP } from './lib/screens.js';
 import {
   AppStateProvider,
@@ -22,6 +25,7 @@ import {
 
 function AppShell() {
   const { activeScreen } = useAppState();
+  const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
   const screenDef = SCREEN_MAP[activeScreen];
 
   return (
@@ -45,6 +49,10 @@ function AppShell() {
             <BacktestingScreen />
           ) : activeScreen === 'paper' ? (
             <PaperTradingScreen />
+          ) : activeScreen === 'journal' && journalAndAlertsEnabled ? (
+            <JournalScreen />
+          ) : activeScreen === 'alerts' && journalAndAlertsEnabled ? (
+            <AlertsScreen />
           ) : activeScreen === 'settings' ? (
             <SettingsScreen />
           ) : (
