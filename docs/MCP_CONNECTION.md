@@ -111,16 +111,20 @@ Only sanitized template files (`.mcp.example.json`) may be committed to Git, usi
 
 ---
 
-## 6. Phase 7+ Read-Only Diagnostic Tool Catalog (6 Tools)
+## 6. Phase 7+ Read-Only Diagnostic Tool Catalog (10 Tools)
 
 | Tool Name | Zod Input Schema | Output Summary & Bounds |
 | :--- | :--- | :--- |
-| **`liqora_system_status`** | `{}` | Active operating mode, `liveTradingEnabled`, Emergency Stop state, Watchdog status, active feed health summary (`source`, `isMock`). Zero secrets or host paths. |
+| **`liqora_system_status`** | `{}` | Active operating mode, `liveTradingEnabled: false`, SQLite `quick_check`, audit hash-chain verification, `risk_state`, and latest feed provenance (`source`, `isMock`). Zero secrets or host paths. |
+| **`liqora_analysis_latest`** | `{ symbol, tf? }` | Latest persisted deterministic SMC/ICT analysis snapshot (`overlays`, HTF/LTF bias, active signal, provenance). |
 | **`liqora_list_signals`** | `{ symbol?, tf?, grade?, limit?: 1..50 (default 20), cursor? }` | Cursor-paginated deterministic setups with `id`, `symbol`, `tf`, `direction`, `grade`, `rrRatio`, `source`, `isMock`, `createdUtcMs`. |
 | **`liqora_signal_evidence`** | `{ signalId: ULID }` | Full deterministic rule checklist, invalidation price, Entry/SL/TP1/TP2, `inputHash`, nullable cached `aiRationale`, and provenance. |
+| **`liqora_list_strategies`** | `{ includeArchived?, limit?: 1..50 (default 20) }` | Saved strategies and active immutable `strategy_versions` metadata. |
 | **`liqora_backtest_report`** | `{ backtestRunId?: ULID, limit?: 1..10 (default 5) }` | `strategyVersionId`, `datasetHash`, cost model, aggregate metrics (`netPnlPct`, `winRate`, `maxDrawdownPct`, `profitFactor`), and grade breakdown. |
-| **`liqora_journal_query`** | `{ symbol?, environment?, grade?, tag?, limit?: 1..50 (default 20), cursor? }` | Journal entries with planned vs. actual R:R, tags, notes, AI post-trade review, and attachment ULID IDs only (raw disk paths stripped). |
-| **`liqora_verify_audit`** | `{}` | Walks `audit_events` read-only verifying contiguous `seq` and `prev_hash -> event_hash` SHA-256 chain, returning `{ valid, checkedRows, lastSeq, brokenAtSeq }`. |
+| **`liqora_paper_ledger`** | `{ includeClosedPositions?, ordersLimit?: 1..50 (default 20) }` | `PAPER_SIMULATED` account balance/equity/tilt state, open (and optional closed) positions, and recent orders. |
+| **`liqora_journal_query`** | `{ symbol?, environment?, grade?, tag?, strategyVersionId?, outcome?, fromUtcMs?, toUtcMs?, limit?: 1..50 (default 20), cursor? }` | Journal entries with planned vs. actual R:R, tags, notes, AI post-trade review, and attachment metadata only (`relPath` / raw disk paths stripped). |
+| **`liqora_list_alerts`** | `{ eventType?, severity?, acknowledged?, limit?: 1..50 (default 20), cursor? }` | Cursor-paginated local alert feed and delivery records (secrets and host paths scrubbed). |
+| **`liqora_verify_audit`** | `{}` | Walks `audit_events` read-only verifying contiguous `seq` and `prev_hash -> event_hash` SHA-256 chain, returning `{ valid, checkedRows, lastSeq, brokenAtSeq, reason }`. |
 
 ---
 

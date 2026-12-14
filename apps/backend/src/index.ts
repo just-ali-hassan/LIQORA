@@ -14,7 +14,9 @@ export {
   createBackendApp,
   type BackendAppHandle,
   type CreateBackendAiOptions,
+  type CreateBackendAlertDispatcherOptions,
   type CreateBackendAppOptions,
+  type CreateBackendTelegramOptions,
 } from './app.js';
 export {
   SlidingWindowRateLimiter,

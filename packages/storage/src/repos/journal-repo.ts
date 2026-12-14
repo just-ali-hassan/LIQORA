@@ -16,6 +16,7 @@ import {
   type JournalAttachmentDescriptor,
   type JournalEntry,
   type JournalEnvironment,
+  type JournalOutcome,
   type SetupGrade,
   type UpdateJournalEntryRequest,
 } from '@liqora/contracts';
@@ -48,6 +49,10 @@ export interface ListJournalEntriesOptions {
   readonly environment?: JournalEnvironment;
   readonly grade?: SetupGrade;
   readonly tag?: string;
+  readonly strategyVersionId?: string;
+  readonly outcome?: JournalOutcome;
+  readonly fromUtcMs?: number;
+  readonly toUtcMs?: number;
 }
 
 export interface ListJournalEntriesResult {
@@ -345,7 +350,18 @@ export class JournalRepo {
       });
     });
 
-    txn.immediate();
+    try {
+      txn.immediate();
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+        throw new JournalRepoError(
+          'VALIDATION_ERROR',
+          'Referenced signal, trade, or strategy version does not exist.',
+        );
+      }
+      throw error;
+    }
 
     return JournalEntrySchema.parse({
       id,
@@ -412,6 +428,35 @@ export class JournalRepo {
     if (options.tag !== undefined) {
       conditions.push('EXISTS (SELECT 1 FROM json_each(tags_json) WHERE value = ?)');
       params.push(options.tag);
+    }
+    if (options.strategyVersionId !== undefined) {
+      conditions.push('strategy_version_id = ?');
+      params.push(options.strategyVersionId);
+    }
+    if (options.fromUtcMs !== undefined) {
+      conditions.push('opened_utc_ms >= ?');
+      params.push(options.fromUtcMs);
+    }
+    if (options.toUtcMs !== undefined) {
+      conditions.push('opened_utc_ms <= ?');
+      params.push(options.toUtcMs);
+    }
+    if (options.outcome !== undefined) {
+      if (options.outcome === 'OPEN') {
+        conditions.push("closed_utc_ms IS NULL AND json_extract(actual_json, '$.pnl') IS NULL");
+      } else if (options.outcome === 'WIN') {
+        conditions.push(
+          "json_extract(actual_json, '$.pnl') IS NOT NULL AND CAST(json_extract(actual_json, '$.pnl') AS REAL) > 0",
+        );
+      } else if (options.outcome === 'LOSS') {
+        conditions.push(
+          "json_extract(actual_json, '$.pnl') IS NOT NULL AND CAST(json_extract(actual_json, '$.pnl') AS REAL) < 0",
+        );
+      } else if (options.outcome === 'BREAKEVEN') {
+        conditions.push(
+          "json_extract(actual_json, '$.pnl') IS NOT NULL AND CAST(json_extract(actual_json, '$.pnl') AS REAL) = 0",
+        );
+      }
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

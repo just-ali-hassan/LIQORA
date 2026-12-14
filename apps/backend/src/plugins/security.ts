@@ -23,6 +23,10 @@ const NO_STORE_PREFIXES = [
   '/api/v1/analysis',
   '/api/v1/backtests',
   '/api/v1/replay',
+  '/api/v1/journal',
+  '/api/v1/attachments',
+  '/api/v1/alerts',
+  '/api/v1/alert-rules',
 ] as const;
 
 export function buildErrorEnvelope(

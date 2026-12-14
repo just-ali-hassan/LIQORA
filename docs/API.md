@@ -92,8 +92,12 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
   - `/api/v1/strategies/*`
   - `/api/v1/backtests/*`
   - `/api/v1/replay/*`
-  *(Ensures the PWA Service Worker never serves stale safety, risk, or order state.)*
-- **`GET /api/v1/attachments/:id`:** Returns `Cache-Control: private, max-age=3600`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`.
+  - `/api/v1/journal/*`
+  - `/api/v1/attachments/*`
+  - `/api/v1/alerts/*`
+  - `/api/v1/alert-rules/*`
+  *(Ensures the PWA Service Worker never serves stale safety, risk, journal, alert, or order state.)*
+- **`GET /api/v1/attachments/:id`:** Returns `Cache-Control: no-store`, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`.
 
 ### 2.5 Zero-Secret Serialization & Error Sanitization
 - Settings and provider-status routes **never** return raw API keys, passphrases, or tokens—only masked/boolean metadata (`{ configured: boolean, permissionScope: string, lastVerifiedUtcMs: number | null }`).
@@ -256,15 +260,31 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
-| `GET /api/v1/journal` | P7 | `no-store` | Cursor-paginated entries filterable by `symbol`, `environment`, `grade`, `tag`. |
-| `POST /api/v1/journal` | P7 | `no-store` | Creates manual or trade-linked journal entry. |
-| `PATCH /api/v1/journal/:id` | P7 | `no-store` | Updates owner notes and tags. |
-| `POST /api/v1/journal/:id/review` | P7 | `no-store` | Rate-limited (`10 / min`). Generates AI post-trade review. |
-| `POST /api/v1/journal/:entryId/attachments` | P7 | `no-store` | Multipart upload (`10 MB` max, PNG/WebP magic-byte check, ULID filename, SHA-256). |
-| `GET /api/v1/attachments/:id` | P7 | `private, max-age=3600` | Streams image with `X-Content-Type-Options: nosniff` + `Content-Security-Policy: sandbox`. |
-| `DELETE /api/v1/attachments/:id` | P7 | `no-store` | Removes DB record and disk image (audited). |
+| `GET /api/v1/journal` | P7 | `no-store` | Cursor-paginated entries filterable by `symbol`, `environment`, `grade`, `tag`, `strategyVersionId`, `outcome` (`WIN`/`LOSS`/`BREAKEVEN`/`OPEN`), `fromUtcMs`, `toUtcMs`. |
+| `GET /api/v1/journal/:id` | P7 | `no-store` | Returns full journal entry with attachments and cached AI post-trade review. |
+| `POST /api/v1/journal` | P7 | `no-store` | Creates manual or trade/signal-linked journal entry. |
+| `PATCH /api/v1/journal/:id` | P7 | `no-store` | Updates owner notes, emotion notes, tags, grade, and actual outcome fields. |
+| `DELETE /api/v1/journal/:id` | P7 | `no-store` | Deletes journal entry and atomically removes attached disk images (audited). |
+| `POST /api/v1/journal/:id/review` | P7 | `no-store` | Rate-limited (`10 / min`). Generates or returns `(journalEntryId, promptVersion)` cached AI post-trade review (degrades cleanly to `DETERMINISTIC_ONLY`). |
+| `POST /api/v1/journal/:entryId/attachments` | P7 | `no-store` | Encapsulated multipart upload (`10 MB` max, `files: 1`, PNG/WebP magic-byte check, ULID filename, SHA-256). |
+| `GET /api/v1/attachments/:id` | P7 | `no-store` | Streams image strictly as `image/png` or `image/webp` with `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, and `Cache-Control: no-store`. |
+| `DELETE /api/v1/attachments/:id` | P7 | `no-store` | Removes DB record and disk image atomically (audited). |
 
-### 5.10 Settings & Read-Only Audit Log
+### 5.10 Alerts & Outbound Telegram (Phase 7)
+
+| Method & Path | Phase | Cache | Guards & Notes |
+| :--- | :--- | :--- | :--- |
+| `GET /api/v1/alert-rules` | P7 | `no-store` | Lists alert rules filterable by `enabledOnly` and `eventType`. |
+| `POST /api/v1/alert-rules` | P7 | `no-store` | Creates an alert routing rule (symbol filter, min grade, channel flags, cooldown). |
+| `PATCH /api/v1/alert-rules/:id` | P7 | `no-store` | Updates alert rule fields (audited). |
+| `DELETE /api/v1/alert-rules/:id` | P7 | `no-store` | Deletes alert rule (audited). |
+| `GET /api/v1/alerts` | P7 | `no-store` | Cursor-paginated local alert feed filterable by `eventType`, `severity`, `acknowledged`. |
+| `POST /api/v1/alerts/:id/acknowledge` | P7 | `no-store` | Marks alert event acknowledged with UTC timestamp. |
+| `POST /api/v1/alerts/:id/dismiss` | P7 | `no-store` | Removes dismissed alert from local feed without altering immutable `audit_events`. |
+| `GET /api/v1/alerts/telegram/status` | P7 | `no-store` | Returns masked Telegram config/enabled/rate-limit status (`configured`, `enabled`, `chatIdConfigured`, `permissionScope`; zero raw tokens or chat IDs). |
+| `POST /api/v1/alerts/test` | P7 | `no-store` | Rate-limited (`10 / min`). Dispatches a scrubbed test alert to local feed, `/ws` (`alerts` topic), and outbound Telegram if enabled. |
+
+### 5.11 Settings & Read-Only Audit Log
 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |

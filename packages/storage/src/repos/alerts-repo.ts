@@ -716,4 +716,16 @@ export class AlertsRepo {
       acknowledgedUtcMs: nowUtcMs,
     };
   }
+
+  /**
+   * Dismisses an alert event from the local operator feed without touching immutable `audit_events`.
+   */
+  dismissAlert(id: string): boolean {
+    const existing = this.getAlertById(id);
+    if (!existing) {
+      throw new AlertsRepoError('NOT_FOUND', `Alert event not found: ${id}`);
+    }
+    this.#sqlite.prepare('DELETE FROM alert_events WHERE id = ?').run(id);
+    return true;
+  }
 }

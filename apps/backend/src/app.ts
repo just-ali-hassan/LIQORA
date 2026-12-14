@@ -25,12 +25,19 @@ import {
   type BinancePublicAdapterOptions,
 } from '@liqora/market-data';
 import { bootStorage, resolveDataDir, type StorageRuntime } from '@liqora/storage';
-import { loadBackendConfig, resolveBackendGeminiApiKey, type BackendConfig } from './config.js';
+import {
+  loadBackendConfig,
+  resolveBackendGeminiApiKey,
+  resolveBackendTelegramConfig,
+  type BackendConfig,
+} from './config.js';
 import { createBackendLogger } from './logger.js';
 import { buildErrorEnvelope, registerSecurityHooks } from './plugins/security.js';
+import { registerAlertRoutes } from './routes/alerts.js';
 import { registerAnalysisRoutes } from './routes/analysis.js';
 import { registerAuditRoutes } from './routes/audit.js';
 import { registerBacktestReplayRoutes } from './routes/backtest-replay.js';
+import { registerJournalRoutes } from './routes/journal.js';
 import { registerLiveStubRoutes } from './routes/live-stub.js';
 import { registerMarketRoutes } from './routes/market.js';
 import { registerPaperRoutes } from './routes/paper.js';
@@ -38,12 +45,18 @@ import { registerSafetyRoutes } from './routes/safety.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerStrategyRoutes } from './routes/strategies.js';
 import { registerSystemRoutes } from './routes/system.js';
+import { AlertDispatcher, type ChannelRateLimitConfig } from './services/alert-dispatcher.js';
 import { AnalysisService } from './services/analysis-service.js';
 import { BacktestService } from './services/backtest-service.js';
 import { LiqoraEventBus } from './services/event-bus.js';
 import { PaperService } from './services/paper-service.js';
 import { SlidingWindowRateLimiter } from './services/rate-limiter.js';
 import { CandleRingBuffer } from './services/ring-buffer.js';
+import {
+  TelegramOutboundClient,
+  type TelegramDelayFn,
+  type TelegramFetchFn,
+} from './services/telegram-client.js';
 import { WsHub } from './ws/hub.js';
 
 export interface CreateBackendAiOptions {
@@ -58,6 +71,22 @@ export interface CreateBackendAiOptions {
   readonly circuitBreaker?: Omit<CircuitBreakerOptions, 'clock'>;
 }
 
+export interface CreateBackendTelegramOptions {
+  readonly botToken?: string;
+  readonly chatId?: string;
+  readonly baseUrl?: string;
+  readonly timeoutMs?: number;
+  readonly maxAttempts?: number;
+  readonly retryDelayMs?: number;
+  readonly fetchFn?: TelegramFetchFn;
+  readonly delayFn?: TelegramDelayFn;
+}
+
+export interface CreateBackendAlertDispatcherOptions {
+  readonly defaultCooldownMs?: number;
+  readonly telegramRateLimit?: ChannelRateLimitConfig;
+}
+
 export interface CreateBackendAppOptions {
   config?: BackendConfig;
   configOverrides?: Partial<BackendConfig>;
@@ -65,12 +94,15 @@ export interface CreateBackendAppOptions {
   dbPath?: string;
   migrationsDir?: string;
   backupDir?: string;
+  attachmentsDir?: string;
   scenario?: MockScenario;
   loggerDestination?: DestinationStream;
   enableMockTicker?: boolean;
   mockTickIntervalMs?: number;
   binanceAdapterOptions?: BinancePublicAdapterOptions;
   aiOptions?: CreateBackendAiOptions;
+  telegramOptions?: CreateBackendTelegramOptions;
+  alertDispatcherOptions?: CreateBackendAlertDispatcherOptions;
 }
 
 export interface BackendAppHandle {
@@ -86,6 +118,8 @@ export interface BackendAppHandle {
   readonly aiService: AiExplanationService;
   readonly backtestService: BacktestService;
   readonly paperService: PaperService;
+  readonly telegramClient: TelegramOutboundClient;
+  readonly alertDispatcher: AlertDispatcher;
   emitMockTick(): Promise<void>;
   close(): Promise<void>;
 }
@@ -117,6 +151,7 @@ export async function createBackendApp(
     dbPath: resolvedDbPath,
     ...(options.migrationsDir ? { migrationsDir: options.migrationsDir } : {}),
     ...(options.backupDir ? { backupDir: options.backupDir } : {}),
+    ...(options.attachmentsDir ? { attachmentsDir: options.attachmentsDir } : {}),
     clock,
     seedPhase1: true,
   });
@@ -246,6 +281,18 @@ export async function createBackendApp(
     windowMs: 60_000,
   });
 
+  const aiReviewRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 10,
+    windowMs: 60_000,
+  });
+
+  const alertTestRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 10,
+    windowMs: 60_000,
+  });
+
   const backtestRateLimiter = new SlidingWindowRateLimiter({
     clock,
     maxRequests: 10,
@@ -276,6 +323,53 @@ export async function createBackendApp(
     eventBus,
     wsHub,
     getWatchlistSymbols: () => watchlistSymbols,
+  });
+
+  const resolvedTelegramEnv =
+    options.telegramOptions?.botToken !== undefined || options.telegramOptions?.chatId !== undefined
+      ? {}
+      : config.providersConfigured.telegram
+        ? resolveBackendTelegramConfig()
+        : {};
+
+  const telegramClient = new TelegramOutboundClient({
+    botToken: options.telegramOptions?.botToken ?? resolvedTelegramEnv.botToken,
+    chatId: options.telegramOptions?.chatId ?? resolvedTelegramEnv.chatId,
+    ...(options.telegramOptions?.baseUrl !== undefined
+      ? { baseUrl: options.telegramOptions.baseUrl }
+      : {}),
+    ...(options.telegramOptions?.timeoutMs !== undefined
+      ? { timeoutMs: options.telegramOptions.timeoutMs }
+      : {}),
+    ...(options.telegramOptions?.maxAttempts !== undefined
+      ? { maxAttempts: options.telegramOptions.maxAttempts }
+      : {}),
+    ...(options.telegramOptions?.retryDelayMs !== undefined
+      ? { retryDelayMs: options.telegramOptions.retryDelayMs }
+      : {}),
+    clock,
+    ...(options.telegramOptions?.fetchFn !== undefined
+      ? { fetchFn: options.telegramOptions.fetchFn }
+      : {}),
+    ...(options.telegramOptions?.delayFn !== undefined
+      ? { delayFn: options.telegramOptions.delayFn }
+      : {}),
+  });
+
+  const alertDispatcher = new AlertDispatcher({
+    alertsRepo: storage.repos.alerts,
+    settingsRepo: storage.repos.settings,
+    clock,
+    telegramClient,
+    eventBus,
+    wsHub,
+    logger,
+    ...(options.alertDispatcherOptions?.defaultCooldownMs !== undefined
+      ? { defaultCooldownMs: options.alertDispatcherOptions.defaultCooldownMs }
+      : {}),
+    ...(options.alertDispatcherOptions?.telegramRateLimit !== undefined
+      ? { telegramRateLimit: options.alertDispatcherOptions.telegramRateLimit }
+      : {}),
   });
 
   const app = fastify({
@@ -485,6 +579,24 @@ export async function createBackendApp(
     clock,
     storage,
     aiService,
+    telegramClient,
+  });
+
+  registerJournalRoutes(app, {
+    clock,
+    storage,
+    aiService,
+    aiReviewRateLimiter,
+    eventBus,
+    wsHub,
+  });
+
+  registerAlertRoutes(app, {
+    clock,
+    storage,
+    alertDispatcher,
+    telegramClient,
+    alertTestRateLimiter,
   });
 
   registerAuditRoutes(app, {
@@ -516,11 +628,112 @@ export async function createBackendApp(
   }
 
   let closed = false;
+  const unsubAlerts = eventBus.onAsync(async (event) => {
+    if (closed) {
+      return;
+    }
+
+    if (event.type === 'SetupDetected') {
+      const symbol = typeof event.payload['symbol'] === 'string' ? event.payload['symbol'] : null;
+      const tf =
+        event.payload['tf'] === '15m' ||
+        event.payload['tf'] === '1h' ||
+        event.payload['tf'] === '4h' ||
+        event.payload['tf'] === '1D'
+          ? event.payload['tf']
+          : null;
+      const grade =
+        event.payload['grade'] === 'A+' ||
+        event.payload['grade'] === 'A' ||
+        event.payload['grade'] === 'B' ||
+        event.payload['grade'] === 'SKIP'
+          ? event.payload['grade']
+          : null;
+      const direction =
+        event.payload['direction'] === 'LONG' || event.payload['direction'] === 'SHORT'
+          ? event.payload['direction']
+          : null;
+      const signalId =
+        typeof event.payload['signalId'] === 'string' ? event.payload['signalId'] : event.eventId;
+      if (grade && grade !== 'SKIP') {
+        await alertDispatcher.dispatch({
+          eventType: 'SETUP_DETECTED',
+          severity: 'INFO',
+          symbol,
+          tf,
+          dedupKey: `signal:${signalId}`,
+          grade,
+          direction,
+          title: `${symbol ?? 'Market'} ${tf ?? ''} ${grade} Setup Detected`.trim(),
+          message: `Deterministic ${direction ?? 'setup'} setup graded ${grade}.`,
+          screenRef: `/signals`,
+          payload: { signalId },
+        });
+      }
+      return;
+    }
+
+    if (event.type === 'FeedHealthChanged') {
+      const symbol = typeof event.payload['symbol'] === 'string' ? event.payload['symbol'] : null;
+      const prov = event.payload['provenance'] as { feedState?: unknown } | undefined;
+      if (prov?.feedState === 'STALE') {
+        await alertDispatcher.dispatch({
+          eventType: 'FEED_STALE',
+          severity: 'WARNING',
+          symbol,
+          tf: null,
+          dedupKey: null,
+          grade: null,
+          direction: null,
+          title: `${symbol ?? 'Feed'} Marked STALE`,
+          message: `Market data feed transitioned to STALE; new entries blocked.`,
+          screenRef: `/chart`,
+          payload: { symbol },
+        });
+      }
+      return;
+    }
+
+    if (event.type === 'EmergencyStopEngaged') {
+      await alertDispatcher.dispatch({
+        eventType: 'EMERGENCY_STOP_ENGAGED',
+        severity: 'CRITICAL',
+        symbol: null,
+        tf: null,
+        dedupKey: `estop:${event.eventId}`,
+        grade: null,
+        direction: null,
+        title: 'Emergency Stop Engaged',
+        message: 'All new trade entries are locked by Emergency Stop.',
+        screenRef: `/execution`,
+        payload: {},
+      });
+      return;
+    }
+
+    if (event.type === 'TiltLockEngaged') {
+      await alertDispatcher.dispatch({
+        eventType: 'TILT_LOCK_ENGAGED',
+        severity: 'WARNING',
+        symbol: null,
+        tf: null,
+        dedupKey: `tilt:${event.eventId}`,
+        grade: null,
+        direction: null,
+        title: 'Paper Tilt Lock Engaged',
+        message: 'Consecutive loss / daily loss threshold engaged Paper Tilt lock.',
+        screenRef: `/paper`,
+        payload: {},
+      });
+    }
+  });
+
   const close = async (): Promise<void> => {
     if (closed) {
       return;
     }
     closed = true;
+    unsubAlerts();
     if (mockTickerTimer !== null) {
       clearInterval(mockTickerTimer);
       mockTickerTimer = null;
@@ -547,6 +760,8 @@ export async function createBackendApp(
     aiService,
     backtestService,
     paperService,
+    telegramClient,
+    alertDispatcher,
     emitMockTick,
     close,
   };

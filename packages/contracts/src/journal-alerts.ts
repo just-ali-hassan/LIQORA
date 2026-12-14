@@ -247,6 +247,24 @@ export const UpdateJournalEntryRequestSchema = z
   });
 export type UpdateJournalEntryRequest = z.infer<typeof UpdateJournalEntryRequestSchema>;
 
+export const JournalOutcomeSchema = z.enum(['WIN', 'LOSS', 'BREAKEVEN', 'OPEN']);
+export type JournalOutcome = z.infer<typeof JournalOutcomeSchema>;
+
+export const JournalEntryIdParamsSchema = z.object({
+  id: UlidSchema,
+});
+export type JournalEntryIdParams = z.infer<typeof JournalEntryIdParamsSchema>;
+
+export const JournalAttachmentUploadParamsSchema = z.object({
+  entryId: UlidSchema,
+});
+export type JournalAttachmentUploadParams = z.infer<typeof JournalAttachmentUploadParamsSchema>;
+
+export const AttachmentIdParamsSchema = z.object({
+  id: UlidSchema,
+});
+export type AttachmentIdParams = z.infer<typeof AttachmentIdParamsSchema>;
+
 export const JournalListQuerySchema = z.object({
   cursor: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -254,8 +272,30 @@ export const JournalListQuerySchema = z.object({
   environment: JournalEnvironmentSchema.optional(),
   grade: SetupGradeSchema.optional(),
   tag: JournalTagSchema.optional(),
+  strategyVersionId: UlidSchema.optional(),
+  outcome: JournalOutcomeSchema.optional(),
+  fromUtcMs: z.coerce.number().int().nonnegative().optional(),
+  toUtcMs: z.coerce.number().int().nonnegative().optional(),
 });
 export type JournalListQuery = z.infer<typeof JournalListQuerySchema>;
+
+export const JournalListResponseSchema = z.object({
+  items: z.array(JournalEntrySchema),
+});
+export type JournalListResponse = z.infer<typeof JournalListResponseSchema>;
+
+export const DeleteJournalEntryResponseSchema = z.object({
+  id: UlidSchema,
+  deleted: z.boolean(),
+  removedAttachments: z.number().int().nonnegative(),
+});
+export type DeleteJournalEntryResponse = z.infer<typeof DeleteJournalEntryResponseSchema>;
+
+export const DeleteAttachmentResponseSchema = z.object({
+  attachment: JournalAttachmentDescriptorSchema,
+  deleted: z.boolean(),
+});
+export type DeleteAttachmentResponse = z.infer<typeof DeleteAttachmentResponseSchema>;
 
 // ============================================================================
 // Phase 7 Alerts & Outbound Telegram Delivery Schemas (`INTEGRATIONS.md §8`)
@@ -398,16 +438,164 @@ export const AlertDispatchInputSchema = z.object({
 });
 export type AlertDispatchInput = z.infer<typeof AlertDispatchInputSchema>;
 
+const BooleanQueryParamSchema = z.union([
+  z.boolean(),
+  z.enum(['true', 'false', '1', '0']).transform((val) => val === 'true' || val === '1'),
+]);
+
+export const AlertIdParamsSchema = z.object({
+  id: UlidSchema,
+});
+export type AlertIdParams = z.infer<typeof AlertIdParamsSchema>;
+
+export const AlertRuleIdParamsSchema = z.object({
+  id: UlidSchema,
+});
+export type AlertRuleIdParams = z.infer<typeof AlertRuleIdParamsSchema>;
+
 export const AlertListQuerySchema = z.object({
   cursor: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   eventType: AlertEventTypeSchema.optional(),
   severity: AlertSeveritySchema.optional(),
-  acknowledged: z.boolean().optional(),
+  acknowledged: BooleanQueryParamSchema.optional(),
 });
 export type AlertListQuery = z.infer<typeof AlertListQuerySchema>;
+
+export const AlertRuleListQuerySchema = z.object({
+  enabledOnly: BooleanQueryParamSchema.optional(),
+  eventType: AlertEventTypeSchema.optional(),
+});
+export type AlertRuleListQuery = z.infer<typeof AlertRuleListQuerySchema>;
+
+export const AlertListResponseSchema = z.object({
+  items: z.array(AlertEventSchema),
+});
+export type AlertListResponse = z.infer<typeof AlertListResponseSchema>;
+
+export const AlertRuleListResponseSchema = z.object({
+  items: z.array(AlertRuleSchema),
+});
+export type AlertRuleListResponse = z.infer<typeof AlertRuleListResponseSchema>;
+
+export const DeleteAlertRuleResponseSchema = z.object({
+  id: UlidSchema,
+  deleted: z.boolean(),
+});
+export type DeleteAlertRuleResponse = z.infer<typeof DeleteAlertRuleResponseSchema>;
+
+export const DismissAlertResponseSchema = z.object({
+  id: UlidSchema,
+  dismissed: z.boolean(),
+});
+export type DismissAlertResponse = z.infer<typeof DismissAlertResponseSchema>;
+
+export const TelegramStatusResponseSchema = z.object({
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  chatIdConfigured: z.boolean(),
+  permissionScope: z.literal('outbound-only-phase7'),
+  cooldownDefaultMs: z.number().int().nonnegative(),
+  rateLimit: z.object({
+    maxPerWindow: z.number().int().positive(),
+    windowMs: z.number().int().positive(),
+  }),
+});
+export type TelegramStatusResponse = z.infer<typeof TelegramStatusResponseSchema>;
+
+export const TestAlertRequestSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  message: z.string().trim().min(1).max(1000).optional(),
+  symbol: z.string().trim().min(1).max(32).nullable().optional(),
+  tf: TimeframeSchema.nullable().optional(),
+  severity: AlertSeveritySchema.default('INFO'),
+});
+export type TestAlertRequest = z.infer<typeof TestAlertRequestSchema>;
+
+export const TestAlertResponseSchema = z.object({
+  dispatched: z.boolean(),
+  alert: AlertEventSchema.nullable(),
+  telegramDelivery: AlertDeliveryRecordSchema.nullable(),
+  skipReason: z.string().nullable(),
+});
+export type TestAlertResponse = z.infer<typeof TestAlertResponseSchema>;
 
 export const WsAlertsDeltaSchema = z.object({
   alert: AlertEventSchema,
 });
 export type WsAlertsDelta = z.infer<typeof WsAlertsDeltaSchema>;
+
+// ============================================================================
+// Phase 7 Read-Only stdio MCP Tool Input Schemas (`MCP_CONNECTION.md §5–6`)
+// ============================================================================
+
+export const McpEmptyInputSchema = z.object({}).strict();
+
+export const McpAnalysisLatestInputSchema = z
+  .object({
+    symbol: z.string().trim().min(1).max(32),
+    tf: TimeframeSchema.default('15m'),
+  })
+  .strict();
+
+export const McpListSignalsInputSchema = z
+  .object({
+    symbol: z.string().trim().min(1).max(32).optional(),
+    tf: TimeframeSchema.optional(),
+    grade: SetupGradeSchema.optional(),
+    limit: z.number().int().min(1).max(50).default(20),
+    cursor: z.string().trim().min(1).optional(),
+  })
+  .strict();
+
+export const McpSignalEvidenceInputSchema = z
+  .object({
+    signalId: UlidSchema,
+  })
+  .strict();
+
+export const McpListStrategiesInputSchema = z
+  .object({
+    includeArchived: z.boolean().default(false),
+    limit: z.number().int().min(1).max(50).default(20),
+  })
+  .strict();
+
+export const McpBacktestReportInputSchema = z
+  .object({
+    backtestRunId: UlidSchema.optional(),
+    limit: z.number().int().min(1).max(10).default(5),
+  })
+  .strict();
+
+export const McpPaperLedgerInputSchema = z
+  .object({
+    includeClosedPositions: z.boolean().default(false),
+    ordersLimit: z.number().int().min(1).max(50).default(20),
+  })
+  .strict();
+
+export const McpJournalQueryInputSchema = z
+  .object({
+    symbol: z.string().trim().min(1).max(32).optional(),
+    environment: JournalEnvironmentSchema.optional(),
+    grade: SetupGradeSchema.optional(),
+    tag: JournalTagSchema.optional(),
+    strategyVersionId: UlidSchema.optional(),
+    outcome: JournalOutcomeSchema.optional(),
+    fromUtcMs: UtcMsSchema.optional(),
+    toUtcMs: UtcMsSchema.optional(),
+    limit: z.number().int().min(1).max(50).default(20),
+    cursor: z.string().trim().min(1).optional(),
+  })
+  .strict();
+
+export const McpListAlertsInputSchema = z
+  .object({
+    eventType: AlertEventTypeSchema.optional(),
+    severity: AlertSeveritySchema.optional(),
+    acknowledged: z.boolean().optional(),
+    limit: z.number().int().min(1).max(50).default(20),
+    cursor: z.string().trim().min(1).optional(),
+  })
+  .strict();

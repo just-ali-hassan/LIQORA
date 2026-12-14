@@ -81,6 +81,29 @@ export function openSqliteConnection(dbPath: string): SqliteConnectionHandle {
 }
 
 /**
+ * Opens a strictly read-only SQLite connection (`readonly: true`, `PRAGMA query_only = ON`)
+ * safe for concurrent WAL reads by `apps/mcp-server` (`MCP_CONNECTION.md §5.2`).
+ */
+export function openReadOnlySqliteConnection(dbPath: string): Database.Database {
+  if (dbPath === ':memory:') {
+    throw new Error('openReadOnlySqliteConnection requires a file-backed SQLite database path.');
+  }
+
+  const resolvedPath = path.resolve(dbPath);
+  const sqlite = new Database(resolvedPath, { readonly: true, fileMustExist: true });
+  sqlite.pragma('query_only = ON');
+  sqlite.pragma('busy_timeout = 5000');
+
+  const queryOnly = Number(sqlite.pragma('query_only', { simple: true }));
+  if (queryOnly !== 1) {
+    sqlite.close();
+    throw new Error(`Expected SQLite query_only=1, got ${queryOnly}`);
+  }
+
+  return sqlite;
+}
+
+/**
  * Executes `PRAGMA quick_check;` and returns `'ok'` when healthy (`DATABASE.md §10`).
  */
 export function runQuickCheck(sqlite: Database.Database): string {

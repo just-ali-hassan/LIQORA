@@ -7,12 +7,20 @@ export {
 } from './boot.js';
 export {
   createOnlineBackup,
+  openReadOnlySqliteConnection,
   openSqliteConnection,
   resolveDataDir,
   runQuickCheck,
   type LiqoraDrizzleDb,
   type SqliteConnectionHandle,
 } from './connection.js';
+export {
+  ReadOnlyStorageReader,
+  openReadOnlyStorageReader,
+  type ReadOnlyPaperLedgerSnapshot,
+  type ReadOnlyStorageReaderOptions,
+  type ReadOnlySystemSummary,
+} from './read-only-reader.js';
 export { GENESIS_HASH, computeAuditEventHash, type AuditHashInput } from './audit-hash.js';
 export { REDACTED_MARKER, canonicalJsonStringify, redactAuditValue } from './audit-redactor.js';
 export {

@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import {
   AlertDispatchInputSchema,
+  WsAlertsDeltaSchema,
   type AlertChannel,
   type AlertChannelConfig,
   type AlertDispatchInput,
@@ -13,6 +14,7 @@ import {
 } from '@liqora/contracts';
 import type { AlertsRepo, AppendAlertDeliveryInput, SettingsRepo } from '@liqora/storage';
 import type { LiqoraEventBus } from './event-bus.js';
+import type { WsHub } from '../ws/hub.js';
 import {
   type TelegramOutboundClient,
   formatScrubbedTelegramMessage,
@@ -35,6 +37,7 @@ export interface AlertDispatcherOptions {
   readonly clock: Clock;
   readonly telegramClient?: TelegramOutboundClient;
   readonly eventBus?: LiqoraEventBus;
+  readonly wsHub?: WsHub;
   readonly logger?: FastifyBaseLogger;
   readonly defaultCooldownMs?: number;
   readonly telegramRateLimit?: ChannelRateLimitConfig;
@@ -97,6 +100,7 @@ export class AlertDispatcher {
   readonly #clock: Clock;
   readonly #telegramClient: TelegramOutboundClient | undefined;
   readonly #eventBus: LiqoraEventBus | undefined;
+  readonly #wsHub: WsHub | undefined;
   readonly #logger: FastifyBaseLogger | undefined;
   readonly #defaultCooldownMs: number;
   readonly #telegramRateLimit: ChannelRateLimitConfig;
@@ -107,6 +111,7 @@ export class AlertDispatcher {
     this.#clock = options.clock;
     this.#telegramClient = options.telegramClient;
     this.#eventBus = options.eventBus;
+    this.#wsHub = options.wsHub;
     this.#logger = options.logger;
     this.#defaultCooldownMs = options.defaultCooldownMs ?? DEFAULT_ALERT_COOLDOWN_MS;
     this.#telegramRateLimit = options.telegramRateLimit ?? {
@@ -422,6 +427,10 @@ export class AlertDispatcher {
       ...persistedAlert,
       deliveries: allDeliveries,
     };
+
+    if (this.#wsHub) {
+      this.#wsHub.broadcastDelta('alerts', WsAlertsDeltaSchema.parse({ alert: finalAlert }));
+    }
 
     if (this.#eventBus) {
       this.#eventBus.emit({

@@ -9,6 +9,7 @@
     { "path": "packages/risk-engine" },
     { "path": "packages/execution" },
     { "path": "apps/backend" },
+    { "path": "apps/mcp-server" },
     { "path": "apps/web" }
   ]
 }

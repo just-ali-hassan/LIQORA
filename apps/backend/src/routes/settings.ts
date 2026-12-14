@@ -11,6 +11,7 @@ import {
 } from '@liqora/contracts';
 import type { StorageRuntime } from '@liqora/storage';
 import type { BackendConfig } from '../config.js';
+import type { TelegramOutboundClient } from '../services/telegram-client.js';
 import { sendDomainError, sendSuccess } from './helpers.js';
 
 export interface SettingsRouteDeps {
@@ -18,6 +19,7 @@ export interface SettingsRouteDeps {
   clock: Clock;
   storage: StorageRuntime;
   aiService: AiExplanationService;
+  telegramClient?: TelegramOutboundClient;
 }
 
 const SettingKeyParamsSchema = z.object({
@@ -58,7 +60,10 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
           lastVerifiedUtcMs: null,
         },
         telegram: {
-          configured: deps.config.providersConfigured.telegram,
+          configured:
+            deps.telegramClient !== undefined
+              ? deps.telegramClient.isConfigured()
+              : deps.config.providersConfigured.telegram,
           permissionScope: 'outbound-only-phase7',
           lastVerifiedUtcMs: null,
         },
