@@ -27,6 +27,7 @@ import { getJournalAttachmentUrl } from '../lib/api.js';
 import { formatTimestampInTimezone } from '../lib/timezone.js';
 import { useAppState } from '../state/AppStateContext.js';
 import { formatApiValidationError } from '../state/useJournalAlertsState.js';
+import { CaveatFooter, formatAiProviderBadgeLabel } from './SignalPresentation.js';
 
 const ENVIRONMENTS: readonly JournalEnvironment[] = ['MANUAL', 'PAPER', 'BACKTEST', 'LIVE'];
 const TIMEFRAMES: readonly Timeframe[] = ['15m', '1h', '4h', '1D'];
@@ -77,12 +78,16 @@ function parseOptionalNumber(raw: string): number | null {
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
+type JournalLinkType = 'NONE' | 'SIGNAL' | 'PAPER' | 'BACKTEST';
+
 interface JournalFormState {
   environment: JournalEnvironment;
   symbol: string;
   tf: Timeframe;
   side: '' | SetupDirection;
   setupGrade: '' | SetupGrade;
+  linkType: JournalLinkType;
+  linkId: string;
   plannedEntry: string;
   plannedSl: string;
   plannedTp1: string;
@@ -106,6 +111,8 @@ function createEmptyFormState(defaultSymbol: string, defaultTf: Timeframe): Jour
     tf: defaultTf || '15m',
     side: 'LONG',
     setupGrade: 'A',
+    linkType: 'NONE',
+    linkId: '',
     plannedEntry: '',
     plannedSl: '',
     plannedTp1: '',
@@ -124,12 +131,22 @@ function createEmptyFormState(defaultSymbol: string, defaultTf: Timeframe): Jour
 }
 
 function formStateFromEntry(entry: JournalEntry): JournalFormState {
+  const linkType: JournalLinkType = entry.paperPositionId
+    ? 'PAPER'
+    : entry.backtestTradeId
+      ? 'BACKTEST'
+      : entry.signalId
+        ? 'SIGNAL'
+        : 'NONE';
+  const linkId = entry.paperPositionId ?? entry.backtestTradeId ?? entry.signalId ?? '';
   return {
     environment: entry.environment,
     symbol: entry.symbol,
     tf: entry.tf,
     side: entry.side ?? '',
     setupGrade: entry.setupGrade ?? '',
+    linkType,
+    linkId,
     plannedEntry: entry.planned.entryPrice ?? '',
     plannedSl: entry.planned.slPrice ?? '',
     plannedTp1: entry.planned.tp1Price ?? '',
@@ -151,6 +168,8 @@ export function JournalScreen() {
   const {
     activeSymbol,
     activeTimeframe,
+    signals,
+    paperPositions,
     uiSettings,
     isOffline,
     nowUtcMs,
@@ -286,8 +305,13 @@ export function JournalScreen() {
     };
 
     if (drawerMode === 'create') {
+      const trimmedLinkId = formState.linkId.trim();
       const candidate = {
         environment: formState.environment,
+        signalId: formState.linkType === 'SIGNAL' && trimmedLinkId ? trimmedLinkId : null,
+        paperPositionId: formState.linkType === 'PAPER' && trimmedLinkId ? trimmedLinkId : null,
+        backtestTradeId: formState.linkType === 'BACKTEST' && trimmedLinkId ? trimmedLinkId : null,
+        livePositionId: null,
         symbol: formState.symbol.trim().toUpperCase(),
         tf: formState.tf,
         side: formState.side === '' ? null : formState.side,
@@ -522,7 +546,7 @@ export function JournalScreen() {
             <option value="ALL">All Environments</option>
             {ENVIRONMENTS.map((env) => (
               <option key={env} value={env}>
-                {env}
+                {env === 'LIVE' ? 'Live (Phase 8+)' : env}
               </option>
             ))}
           </select>
@@ -695,17 +719,17 @@ export function JournalScreen() {
                           </span>
                           {entry.side && (
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                                 entry.side === 'LONG'
-                                  ? 'bg-bull/15 text-ok-text'
-                                  : 'bg-bear/15 text-bear-text'
+                                  ? 'border-ok/50 bg-bg-base text-ok-text'
+                                  : 'border-bear/50 bg-bg-base text-bear-text'
                               }`}
                             >
                               {entry.side}
                             </span>
                           )}
                           {entry.setupGrade && (
-                            <span className="rounded border border-border-strong bg-bg-elevated px-1.5 py-0.5 text-[10px] font-bold text-accent">
+                            <span className="rounded border border-border-strong bg-bg-elevated px-1.5 py-0.5 text-[10px] font-bold text-accent-strong">
                               {entry.setupGrade}
                             </span>
                           )}
@@ -800,11 +824,29 @@ export function JournalScreen() {
                         {selectedEntry.environment}
                       </span>
                       {selectedEntry.setupGrade && (
-                        <span className="rounded border border-accent/40 bg-bg-elevated px-2 py-0.5 text-xs font-bold text-accent">
+                        <span className="rounded border border-accent/40 bg-bg-elevated px-2 py-0.5 text-xs font-bold text-accent-strong">
                           Grade {selectedEntry.setupGrade}
                         </span>
                       )}
                     </div>
+                    {(selectedEntry.signalId ||
+                      selectedEntry.paperPositionId ||
+                      selectedEntry.backtestTradeId) && (
+                      <div
+                        data-testid="journal-linked-ref"
+                        className="tabular-nums mt-1 flex flex-wrap gap-2 text-[11px] text-accent-strong"
+                      >
+                        {selectedEntry.signalId && (
+                          <span>Linked Signal: {selectedEntry.signalId}</span>
+                        )}
+                        {selectedEntry.paperPositionId && (
+                          <span>Linked Paper Position: {selectedEntry.paperPositionId}</span>
+                        )}
+                        {selectedEntry.backtestTradeId && (
+                          <span>Linked Backtest Trade: {selectedEntry.backtestTradeId}</span>
+                        )}
+                      </div>
+                    )}
                     <div className="tabular-nums mt-1 text-xs text-text-secondary">
                       Opened:{' '}
                       {formatTimestampInTimezone(selectedEntry.openedUtcMs, uiSettings.timezone)}
@@ -936,10 +978,11 @@ export function JournalScreen() {
                         placeholder="Optional caption"
                         disabled={isOffline}
                         aria-label="Attachment caption"
-                        className="min-h-[32px] rounded-[6px] border border-border-strong bg-bg-base px-2 text-xs text-text-primary"
+                        data-testid="journal-attachment-caption-input"
+                        className="min-h-[36px] rounded-[6px] border border-border-strong bg-bg-base px-2 text-xs text-text-primary"
                       />
                       <label
-                        className={`inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-[6px] border border-border-strong bg-bg-surface px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-bg-overlay ${
+                        className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-[6px] border border-border-strong bg-bg-surface px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-bg-overlay ${
                           isOffline ? 'pointer-events-none opacity-50' : ''
                         }`}
                       >
@@ -948,6 +991,8 @@ export function JournalScreen() {
                         <input
                           type="file"
                           accept="image/png,image/webp"
+                          aria-label="Upload PNG or WebP screenshot attachment"
+                          data-testid="journal-attachment-input"
                           disabled={isOffline || Boolean(journalMutatingIds[selectedEntry.id])}
                           className="sr-only"
                           onChange={(e) => {
@@ -965,11 +1010,13 @@ export function JournalScreen() {
                       {selectedEntry.attachments.map((att) => (
                         <div
                           key={att.id}
+                          data-testid={`journal-attachment-card-${att.id}`}
                           className="overflow-hidden rounded-[8px] border border-border-subtle bg-bg-base p-2 text-xs"
                         >
                           <img
                             src={getJournalAttachmentUrl(att.id)}
                             alt={att.caption || `${selectedEntry.symbol} chart attachment`}
+                            data-testid={`journal-attachment-img-${att.id}`}
                             className="h-32 w-full rounded object-cover"
                           />
                           <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -982,7 +1029,8 @@ export function JournalScreen() {
                               onClick={() => {
                                 void deleteJournalAttachmentAction(att.id, selectedEntry.id);
                               }}
-                              className="text-bear-text hover:underline disabled:opacity-50"
+                              data-testid={`journal-attachment-delete-${att.id}`}
+                              className="min-h-[32px] px-1.5 font-semibold text-bear-text hover:underline disabled:opacity-50"
                             >
                               Remove
                             </button>
@@ -994,47 +1042,81 @@ export function JournalScreen() {
                 </div>
 
                 {/* AI Post-Trade Review */}
-                <div className="rounded-[10px] border border-border-subtle bg-bg-elevated p-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-semibold text-text-primary">
-                      <Bot className="h-4 w-4 text-accent-strong" aria-hidden="true" />
-                      <span>AI Post-Trade Review</span>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isOffline || Boolean(journalMutatingIds[selectedEntry.id])}
-                      onClick={() => {
-                        void handleAiReview(selectedEntry, Boolean(selectedEntry.aiReview));
-                      }}
-                      data-testid="journal-ai-review-btn"
-                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[6px] border border-border-strong bg-bg-surface px-2.5 py-1 font-semibold text-text-primary hover:bg-bg-overlay disabled:opacity-50"
-                    >
-                      <span>
-                        {selectedEntry.aiReview ? 'Refresh AI Review' : 'Request AI Review'}
-                      </span>
-                    </button>
-                  </div>
-
-                  {selectedEntry.aiReview ? (
-                    <div className="mt-2.5 space-y-2">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-secondary">
-                        <span className="rounded border border-border-strong bg-bg-base px-2 py-0.5 font-semibold text-accent">
-                          {selectedEntry.aiReview.reviewMode}
+                <div
+                  data-testid="journal-ai-review-panel"
+                  className="overflow-hidden rounded-[10px] border border-border-subtle bg-bg-elevated text-xs"
+                >
+                  <div className="space-y-2.5 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-semibold text-text-primary">
+                        <Bot className="h-4 w-4 text-accent-strong" aria-hidden="true" />
+                        <span>AI Post-Trade Review</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isOffline || Boolean(journalMutatingIds[selectedEntry.id])}
+                        onClick={() => {
+                          void handleAiReview(selectedEntry, Boolean(selectedEntry.aiReview));
+                        }}
+                        data-testid="journal-ai-review-btn"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-border-strong bg-bg-surface px-2.5 py-1 font-semibold text-text-primary hover:bg-bg-overlay disabled:opacity-50"
+                      >
+                        <span>
+                          {selectedEntry.aiReview ? 'Refresh AI Review' : 'Request AI Review'}
                         </span>
-                        <span>Adherence: {selectedEntry.aiReview.review.executionAdherence}</span>
-                        <span>Provider: {selectedEntry.aiReview.provider}</span>
-                      </div>
-                      <p className="text-text-primary">{selectedEntry.aiReview.review.summary}</p>
-                      <div className="rounded border border-border-subtle bg-bg-base p-2 text-[11px] text-text-secondary">
-                        {selectedEntry.aiReview.review.caveat}
-                      </div>
+                      </button>
                     </div>
-                  ) : (
-                    <p className="mt-1.5 text-text-secondary">
-                      No AI post-trade review generated yet. Reviews degrade cleanly to
-                      deterministic fallback when providers are unavailable.
-                    </p>
-                  )}
+
+                    {selectedEntry.aiReview ? (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-secondary">
+                          <span
+                            data-testid="journal-ai-provider-badge"
+                            className="rounded border border-border-strong bg-bg-base px-2 py-0.5 font-semibold text-accent-strong"
+                          >
+                            {formatAiProviderBadgeLabel(selectedEntry.aiReview.provider)}
+                          </span>
+                          {selectedEntry.aiReview.cached && (
+                            <span className="rounded border border-border-subtle bg-bg-base px-2 py-0.5 font-semibold text-text-secondary">
+                              CACHED
+                            </span>
+                          )}
+                          <span>Adherence: {selectedEntry.aiReview.review.executionAdherence}</span>
+                          <span>Confidence: {selectedEntry.aiReview.review.confidence}</span>
+                        </div>
+                        <p className="text-text-primary">{selectedEntry.aiReview.review.summary}</p>
+                        {selectedEntry.aiReview.review.strengths.length > 0 && (
+                          <div>
+                            <div className="font-semibold text-ok-text">Strengths</div>
+                            <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-text-secondary">
+                              {selectedEntry.aiReview.review.strengths.map((s) => (
+                                <li key={s}>{s}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {selectedEntry.aiReview.review.actionableTakeaways.length > 0 && (
+                          <div>
+                            <div className="font-semibold text-text-primary">
+                              Actionable Takeaways
+                            </div>
+                            <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-text-secondary">
+                              {selectedEntry.aiReview.review.actionableTakeaways.map((t) => (
+                                <li key={t}>{t}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-text-secondary">
+                        No AI post-trade review generated yet. Reviews degrade cleanly to{' '}
+                        <span className="font-semibold text-text-primary">DETERMINISTIC ONLY</span>{' '}
+                        fallback when providers are unavailable.
+                      </p>
+                    )}
+                  </div>
+                  <CaveatFooter testId="journal-ai-caveat-footer" />
                 </div>
               </div>
             )}
@@ -1104,7 +1186,7 @@ export function JournalScreen() {
                   >
                     {ENVIRONMENTS.map((env) => (
                       <option key={env} value={env}>
-                        {env}
+                        {env === 'LIVE' ? 'Live (Phase 8+)' : env}
                       </option>
                     ))}
                   </select>
@@ -1203,44 +1285,110 @@ export function JournalScreen() {
               </div>
 
               {drawerMode === 'create' && (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="jf-planned-entry"
-                      className="mb-1 block font-semibold text-text-secondary"
-                    >
-                      Planned Entry
-                    </label>
-                    <input
-                      id="jf-planned-entry"
-                      type="text"
-                      value={formState.plannedEntry}
-                      onChange={(e) =>
-                        setFormState((prev) => ({ ...prev, plannedEntry: e.target.value }))
-                      }
-                      placeholder="94200.00"
-                      className="min-h-[36px] w-full rounded-[8px] border border-border-strong bg-bg-base px-2.5 text-text-primary"
-                    />
+                <>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="jf-link-type"
+                        className="mb-1 block font-semibold text-text-secondary"
+                      >
+                        Linked Record Type
+                      </label>
+                      <select
+                        id="jf-link-type"
+                        value={formState.linkType}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            linkType: e.target.value as JournalLinkType,
+                            linkId: e.target.value === 'NONE' ? '' : prev.linkId,
+                          }))
+                        }
+                        data-testid="journal-link-type-select"
+                        className="min-h-[36px] w-full rounded-[8px] border border-border-strong bg-bg-base px-2.5 text-text-primary"
+                      >
+                        <option value="NONE">None (Standalone)</option>
+                        <option value="SIGNAL">Signal ID</option>
+                        <option value="PAPER">Paper Position ID</option>
+                        <option value="BACKTEST">Backtest Trade ID</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="jf-link-id"
+                        className="mb-1 block font-semibold text-text-secondary"
+                      >
+                        Linked Record ULID
+                      </label>
+                      <input
+                        id="jf-link-id"
+                        type="text"
+                        list="jf-link-suggestions"
+                        disabled={formState.linkType === 'NONE'}
+                        value={formState.linkId}
+                        onChange={(e) =>
+                          setFormState((prev) => ({ ...prev, linkId: e.target.value }))
+                        }
+                        placeholder="Optional 26-char ULID"
+                        data-testid="journal-link-id-input"
+                        className="min-h-[36px] w-full rounded-[8px] border border-border-strong bg-bg-base px-2.5 text-text-primary disabled:opacity-50"
+                      />
+                      <datalist id="jf-link-suggestions">
+                        {formState.linkType === 'SIGNAL' &&
+                          signals.slice(0, 10).map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.symbol} {s.tf} ({s.grade})
+                            </option>
+                          ))}
+                        {formState.linkType === 'PAPER' &&
+                          paperPositions.slice(0, 10).map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.symbol} {p.side} ({p.status})
+                            </option>
+                          ))}
+                      </datalist>
+                    </div>
                   </div>
-                  <div>
-                    <label
-                      htmlFor="jf-planned-sl"
-                      className="mb-1 block font-semibold text-text-secondary"
-                    >
-                      Planned Stop Loss
-                    </label>
-                    <input
-                      id="jf-planned-sl"
-                      type="text"
-                      value={formState.plannedSl}
-                      onChange={(e) =>
-                        setFormState((prev) => ({ ...prev, plannedSl: e.target.value }))
-                      }
-                      placeholder="93950.00"
-                      className="min-h-[36px] w-full rounded-[8px] border border-border-strong bg-bg-base px-2.5 text-text-primary"
-                    />
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="jf-planned-entry"
+                        className="mb-1 block font-semibold text-text-secondary"
+                      >
+                        Planned Entry
+                      </label>
+                      <input
+                        id="jf-planned-entry"
+                        type="text"
+                        value={formState.plannedEntry}
+                        onChange={(e) =>
+                          setFormState((prev) => ({ ...prev, plannedEntry: e.target.value }))
+                        }
+                        placeholder="94200.00"
+                        className="min-h-[36px] w-full rounded-[8px] border border-border-strong bg-bg-base px-2.5 text-text-primary"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="jf-planned-sl"
+                        className="mb-1 block font-semibold text-text-secondary"
+                      >
+                        Planned Stop Loss
+                      </label>
+                      <input
+                        id="jf-planned-sl"
+                        type="text"
+                        value={formState.plannedSl}
+                        onChange={(e) =>
+                          setFormState((prev) => ({ ...prev, plannedSl: e.target.value }))
+                        }
+                        placeholder="93950.00"
+                        className="min-h-[36px] w-full rounded-[8px] border border-border-strong bg-bg-base px-2.5 text-text-primary"
+                      />
+                    </div>
                   </div>
-                </div>
+                </>
               )}
 
               <div className="grid grid-cols-3 gap-2.5">

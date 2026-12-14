@@ -19,6 +19,7 @@ import {
   type AlertMinGrade,
   type AlertRule,
   type AlertSeverity,
+  type TestAlertResponse,
 } from '@liqora/contracts';
 import { guardScreenRoute, parseScreenFromHash } from '../lib/screens.js';
 import { formatTimestampInTimezone } from '../lib/timezone.js';
@@ -72,6 +73,7 @@ export function AlertsScreen() {
   const [feedTab, setFeedTab] = useState<AlertFeedTab>('all');
   const [severityFilter, setSeverityFilter] = useState<'ALL' | AlertSeverity>('ALL');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<TestAlertResponse | null>(null);
 
   // Rule creation form state
   const [ruleName, setRuleName] = useState<string>('');
@@ -157,6 +159,7 @@ export function AlertsScreen() {
     setActionError(null);
     try {
       const res = await dispatchTestAlertAction({ severity: 'INFO' });
+      setTestResult(res);
       if (res.dispatched) {
         pushToast('info', 'Test alert dispatched to local feed.');
       } else {
@@ -256,7 +259,8 @@ export function AlertsScreen() {
                 }`}
               >
                 Telegram: {telegramStatus.configured ? 'Configured' : 'Unconfigured'} (
-                {telegramStatus.enabled ? 'Enabled' : 'Disabled'})
+                {telegramStatus.enabled ? 'Enabled' : 'Disabled'}) ·{' '}
+                {telegramStatus.permissionScope}
               </span>
             )}
 
@@ -304,6 +308,32 @@ export function AlertsScreen() {
                 ? 'Offline / Read-Only Fallback — showing cached alerts and rules. Acknowledge, dismiss, and rule updates are disabled until connection returns.'
                 : 'Showing cached alerts and rules (read-only fallback while backend is unreachable).'}
             </span>
+          </div>
+        )}
+
+        {testResult && (
+          <div
+            role="status"
+            data-testid="alerts-test-result"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border-strong bg-bg-surface px-3.5 py-2 text-xs text-text-primary"
+          >
+            <span>
+              Test Alert:{' '}
+              <strong>{testResult.dispatched ? 'Dispatched to local feed' : 'Skipped'}</strong>
+              {testResult.telegramDelivery
+                ? ` · Telegram delivery: ${testResult.telegramDelivery.status}`
+                : testResult.skipReason
+                  ? ` · ${testResult.skipReason}`
+                  : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => setTestResult(null)}
+              aria-label="Dismiss test alert result"
+              className="rounded p-1 text-text-secondary hover:bg-bg-elevated"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
         )}
 
@@ -451,7 +481,7 @@ export function AlertsScreen() {
                                 ? 'bg-danger text-danger-on-fill'
                                 : alert.severity === 'WARNING'
                                   ? 'warn-striped-badge'
-                                  : 'border border-border-strong bg-bg-elevated text-accent'
+                                  : 'border border-border-strong bg-bg-elevated text-accent-strong'
                             }`}
                           >
                             {alert.severity === 'CRITICAL' && (
@@ -475,7 +505,7 @@ export function AlertsScreen() {
                               Acknowledged
                             </span>
                           ) : (
-                            <span className="rounded border border-accent/40 bg-bg-elevated px-1.5 py-0.5 font-semibold text-accent">
+                            <span className="rounded border border-accent/40 bg-bg-elevated px-1.5 py-0.5 font-semibold text-accent-strong">
                               Unread
                             </span>
                           )}
@@ -526,7 +556,7 @@ export function AlertsScreen() {
                                 const parsed = parseScreenFromHash('', alert.screenRef ?? '');
                                 setScreen(guardScreenRoute(parsed, journalAndAlertsEnabled));
                               }}
-                              className="inline-flex min-h-[34px] items-center rounded-[6px] border border-border-subtle bg-bg-base px-2.5 py-1 text-xs font-medium text-accent hover:bg-bg-elevated"
+                              className="inline-flex min-h-[34px] items-center rounded-[6px] border border-border-subtle bg-bg-base px-2.5 py-1 text-xs font-medium text-accent-strong hover:bg-bg-elevated"
                             >
                               Open
                             </button>

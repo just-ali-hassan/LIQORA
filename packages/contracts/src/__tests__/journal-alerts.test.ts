@@ -15,9 +15,9 @@ import {
 } from '../index.js';
 
 describe('@liqora/contracts Phase 7 journal & alerts', () => {
-  it('keeps FEATURE_FLAGS.JOURNAL_AND_ALERTS disabled during Slice 7A', () => {
-    expect(FEATURE_FLAGS.JOURNAL_AND_ALERTS.enabled).toBe(false);
-    expect(FEATURE_FLAGS.JOURNAL_AND_ALERTS.plannedLabel).toBe('Planned — Phase 7');
+  it('activates FEATURE_FLAGS.JOURNAL_AND_ALERTS in Slice 7C UI delivery', () => {
+    expect(FEATURE_FLAGS.JOURNAL_AND_ALERTS.enabled).toBe(true);
+    expect(FEATURE_FLAGS.JOURNAL_AND_ALERTS.plannedLabel).toBe('Phase 7');
   });
 
   it('validates CreateJournalEntryRequestSchema and rejects multi-trade linking', () => {

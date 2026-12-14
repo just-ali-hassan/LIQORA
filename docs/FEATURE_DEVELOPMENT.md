@@ -175,18 +175,18 @@ Each fixture pairs input UTC candles with hand-verified expected `overlays`, `se
 
 Defined in `packages/contracts/src/feature-flags.ts`, one central registry drives both Fastify route availability and React navigation placeholders (`Planned — Phase X`):
 
-| Flag Key | Phase | Capability Controlled |
-| :--- | :--- | :--- |
-| `LIVE_CHART_MOCK` | Phase 1 | Live Chart workspace + `MOCK DATA` adapter + placeholder overlays |
-| `VERIFIED_MARKET_DATA` | Phase 2 | Binance Public adapter + Overview screen |
-| `DETERMINISTIC_SMC_ENGINE` | Phase 3 | Real OB/FVG/Liquidity/BOS/CHOCH/Killzones + Signal Details |
-| `AI_EXPLANATIONS` | Phase 4 | Gemini/Ollama setup rationale & caveat cards |
-| `CUSTOM_STRATEGY_BUILDER` | Phase 5 | Declarative Rule AST + NL translator + Strategy Builder UI |
-| `BACKTEST_REPLAY_PAPER` | Phase 6 | Historical simulator, Bar-by-Bar Replay, isolated Paper Trading |
-| `JOURNAL_AND_ALERTS` | Phase 7 | Trade Journal, PNG/WebP attachments, Telegram outbound alerts |
-| `APPROVAL_EXECUTION` | Phase 8 | Risk Engine tokens, Approval Queue, `LiveExecutionAdapter`, Emergency Close |
-| `TURBO_EXECUTION` | Phase 9 | Automated eligible execution under Risk/Tilt/E-Stop bounds |
-| `MOBILE_VPS_HARDENING` | Phase 10 | Extended mobile polish + optional hardened VPS deployment |
+| Flag Key | Phase | Default State | Capability Controlled |
+| :--- | :--- | :--- | :--- |
+| `LIVE_CHART_MOCK` | Phase 1 | Enabled | Live Chart workspace + `MOCK DATA` adapter + placeholder overlays |
+| `VERIFIED_MARKET_DATA` | Phase 2 | Enabled | Binance Public adapter + Overview screen |
+| `DETERMINISTIC_SMC_ENGINE` | Phase 3 | Enabled | Real OB/FVG/Liquidity/BOS/CHOCH/Killzones + Signal Details |
+| `AI_EXPLANATIONS` | Phase 4 | Enabled | Gemini/Ollama setup rationale & caveat cards |
+| `CUSTOM_STRATEGY_BUILDER` | Phase 5 | Enabled | Declarative Rule AST + NL translator + Strategy Builder UI |
+| `BACKTEST_REPLAY_PAPER` | Phase 6 | Enabled | Historical simulator, Bar-by-Bar Replay, isolated Paper Trading |
+| `JOURNAL_AND_ALERTS` | Phase 7 | Enabled | Trade Journal, PNG/WebP attachments, AI post-trade review, local + Telegram outbound alerts |
+| `APPROVAL_EXECUTION` | Phase 8 | Disabled (`Planned — Phase 8`) | Risk Engine tokens, Approval Queue, `LiveExecutionAdapter`, Emergency Close |
+| `TURBO_EXECUTION` | Phase 9 | Disabled (`Planned — Phase 9`) | Automated eligible execution under Risk/Tilt/E-Stop bounds |
+| `MOBILE_VPS_HARDENING` | Phase 10 | Disabled (`Planned — Phase 10`) | Extended mobile polish + optional hardened VPS deployment |
 
 ---
 

@@ -313,7 +313,7 @@ describe('LIQORA Slice 7C: Feature-Flagged Journal & Alerts UI', () => {
   // ==========================================================================
 
   it('hides Journal & Alerts nav, header badge, guards /journal & /alerts routes, and fires zero API calls when FEATURE_FLAGS.JOURNAL_AND_ALERTS is false', async () => {
-    expect(FEATURE_FLAGS.JOURNAL_AND_ALERTS.enabled).toBe(false);
+    expect(FEATURE_FLAGS.JOURNAL_AND_ALERTS.enabled).toBe(true);
 
     const calledUrls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -340,9 +340,9 @@ describe('LIQORA Slice 7C: Feature-Flagged Journal & Alerts UI', () => {
       return okJson({});
     });
 
-    // Attempt to land directly on #/journal while flag is false
+    // Attempt to land directly on #/journal while flag override is false
     window.history.replaceState(null, '', '#/journal');
-    render(<App />);
+    render(<App journalAndAlertsEnabled={false} />);
 
     await waitFor(() => expect(screen.getByTestId('chart-workspace-slot')).toBeInTheDocument());
 

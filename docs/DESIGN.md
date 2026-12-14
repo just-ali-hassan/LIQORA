@@ -228,20 +228,21 @@ Rendered outside all scroll containers at `z-index: 100` on every route and view
 
 ## 6. Navigation & Phase-Gated Screens
 
-- **Desktop:** Left icon rail (`56px`) with tooltips and accessible labels for all 9 screens, displaying small phase badges on unbuilt screens.
-- **Mobile:** 4 primary bottom tabs (`Overview`, `Chart`, `Signals`, `Journal`) + `More` sheet (`Execution`, `Strategy`, `Backtest`, `Paper`, `Settings`).
+- **Desktop:** Left icon rail (`56px`) with tooltips and accessible labels for all workspace screens, displaying small phase badges on unbuilt screens.
+- **Mobile:** 4 primary bottom tabs (`Overview`, `Chart`, `Signals`, `Journal`) + `More` sheet (`Alerts`, `Execution`, `Strategy`, `Backtest`, `Paper`, `Settings`).
 - **Default Landing Route (Phase 1):** `Live Chart`.
 
 | Screen | Phase Availability | Phase 1 Behavior |
 | :--- | :--- | :--- |
 | **Live Chart** | **Phase 1 (Active)** | Full interactive chart, watchlist, TZ/TF controls, placeholder overlays & AI panel |
-| **Settings** | **Phase 1 (Partial)** | Appearance (dark/light, color-blind toggle), default TZ, overlay defaults, About/Licenses (TradingView attribution); future sections badged `Planned — Phase X` |
+| **Settings** | **Phase 1 (Partial)** | Appearance (dark/light, color-blind toggle), default TZ, overlay defaults, About/Licenses (TradingView attribution); active Phase 4 AI Providers & Phase 7 Alert Channels diagnostics; future sections badged `Planned — Phase X` |
 | **Overview** | **Phase 2 (Active)** | Live operational dashboard: System & Safety Posture summary, 6-symbol Watchlist Market Snapshot cards (`BINANCE PUBLIC` vs `MOCK DATA`), and Feed Health & Persistence Diagnostics (`candles` cache, last backfill, throttler headroom) |
 | **Signal Details** | **Phase 3/4 (Active)** | Active & recent graded setups (`A+`/`A`/`B`/`Skip`), MTF alignment strip (`1D`/`4h`/`1h`/`15m`), 6-rule auditable checklist, Trade Plan, and Phase 4 AI narrative (`GEMINI`, `OLLAMA LOCAL`, `CACHED`, or `DETERMINISTIC ONLY`) |
 | **Strategy Builder** | **Phase 5 (Active)** | Strategy library (`smc-ict-baseline v1` protected + custom strategies), closed Rule AST editor + dry-run validation, immutable version history, and owner-reviewed NL-to-AST translator |
 | **Backtesting** | **Phase 6 (Active)** | Historical Backtest runner & analytics (KPIs, grade breakdown, SVG equity curve, auditable trade log, saved runs with `runHash` & `strategyHash`) plus zero-lookahead Bar-by-Bar Replay (`Step Back`, `Step Forward`, `Jump to Next Trade`, `Play/Pause`) |
 | **Paper Trading** | **Phase 6 (Active)** | Isolated `PAPER / SIMULATED` blotter with persistent neutral safety banner, `EXEC LOCKED` & data provenance badges, Risk Engine dry-run preview, simulated Market/Limit/Stop order ticket, Open Positions & Working Orders blotter, Fill History, Paper Tilt override, and confirmed Account Reset |
-| **Trade Journal** | `Planned — Phase 7` | Roadmap placeholder card |
+| **Trade Journal** | **Phase 7 (Active)** | Chronological filterable trade log with paper/backtest/signal linking, PNG/WebP screenshot attachments, planned-vs-actual execution notes, and AI post-trade review (`GEMINI` / `OLLAMA LOCAL` / `DETERMINISTIC ONLY` + non-collapsible caveat) |
+| **Alerts & Rules** | **Phase 7 (Active)** | Real-time `/ws` local alert feed with header unread badge, acknowledge/dismiss actions, configurable event/grade/symbol/channel routing rules, and scrubbed outbound Telegram status & test dispatch |
 | **Execution Controls** | `Planned — Phase 8` | Roadmap placeholder card |
 
 ### Roadmap Placeholder Pattern
@@ -396,10 +397,12 @@ flowchart TD
 5. **Strategy Builder (`Phase 5`):** Strategy Library (`smc-ict-baseline v1` protected preset + custom strategies), immutable `strategy_versions` history, structured closed-world Rule AST & mechanical parameter editor (plus raw AST JSON + dry-run validation), single-active activation controls, and owner-reviewed NL-to-AST translator (`Apply to Draft` preview; custom strategies save disabled by default). Active strategy name & version surface in Chart Workspace, Analysis Panel, and Signal Details.
 6. **Backtesting (`Phase 6`):** Strategy version & date range selector, spread/fee/slippage model inputs, KPI summary & grade breakdown (`A+`/`A`/`B`), token-styled SVG equity curve, auditable trade-by-trade log, saved runs history (`runHash` & `strategyHash`), and Bar-by-Bar Replay mode (`Step Back`, `Step Forward`, `Jump to Next Trade`, `Play / Pause`).
 7. **Paper Trading (`Phase 6`):** Persistent neutral `PAPER / SIMULATED` environment banner (never crimson), `EXEC LOCKED` & provenance badges, virtual equity/PnL/margin KPIs, simulated order ticket (`MARKET`/`LIMIT`/`STOP` + Risk dry-run preview), open positions & working orders blotter (`Close`/`Cancel`), fill history, confirmed account reset dialog, and Paper Tilt status/override.
-8. **Trade Journal (`Planned — Phase 7`):** Filterable trade log, chart snapshot viewer, planned-vs-actual diff, user tags/notes, and AI post-trade review panel.
-9. **Settings (`Phase 1 Partial`):**
+8. **Trade Journal (`Phase 7`):** Chronological filterable trade log with paper/backtest/signal linking, PNG/WebP screenshot attachments, planned-vs-actual diff, user tags/notes, offline PWA read-only fallback, and AI post-trade review panel (`DETERMINISTIC ONLY` fallback + mandatory caveat footer).
+9. **Alerts & Notification Rules (`Phase 7`):** Header unread alert indicator, active/acknowledged/dismissed alert feed with `/ws` `alerts` delta updates, alert routing rule creation/toggling/deletion, and scrubbed outbound Telegram status & test dispatch.
+10. **Settings (`Phase 1 Partial`):**
    - *Phase 1 Active:* Theme (`Dark`/`Light`), Candle Palette (`Default`/`Color-Blind Safe`), Default Display Timezone (`NY`/`KHI`/`UTC`), Default Overlay Visibility, About & Open-Source Licenses (TradingView Lightweight Charts Apache 2.0 attribution & link).
-   - *Phase 2–8 Sections:* Badged `Planned — Phase X` (Risk Limits, Alert Channels/Telegram, AI Providers, LAN PIN/Security, Execution Policies).
+   - *Phase 4 & 7 Active:* AI Explanation Providers status card and Alert Channels & Outbound Telegram quick link.
+   - *Future Sections:* Badged `Planned — Phase X` (Risk Limits, LAN PIN/Security, Execution Policies).
 
 ---
 

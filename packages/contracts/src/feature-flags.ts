@@ -48,8 +48,8 @@ export const FEATURE_FLAGS = {
   },
   JOURNAL_AND_ALERTS: {
     phase: 7,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 7',
+    enabled: true,
+    plannedLabel: 'Phase 7',
     description: 'Trade Journal, PNG/WebP attachments, Telegram outbound alerts',
   },
   APPROVAL_EXECUTION: {
