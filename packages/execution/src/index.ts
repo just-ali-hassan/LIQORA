@@ -1,3 +1,27 @@
 export * from './types.js';
 export { PaperExecutionAdapter } from './paper/index.js';
-export { LiveExecutionAdapter } from './live/index.js';
+export {
+  ALLOWED_TESTNET_BASE_URLS,
+  BinanceSpotTestnetBroker,
+  BrokerAdapterError,
+  DEFAULT_BINANCE_TESTNET_REST_URL,
+  DEFAULT_BROKER_ORDER_TIMEOUT_MS,
+  DEFAULT_BROKER_RECV_WINDOW_MS,
+  LiveExecutionAdapter,
+  MAX_ALLOWED_CLOCK_DRIFT_MS,
+  assertAllowedTestnetBaseUrl,
+  sanitizeBrokerText,
+  type BinanceSpotTestnetBrokerOptions,
+  type BrokerAdapterHealth,
+  type BrokerCancelAllSymbolResult,
+  type BrokerCancelResult,
+  type BrokerCredentials,
+  type BrokerCredentialsProvider,
+  type BrokerFetchFn,
+  type BrokerFillRecord,
+  type BrokerReconcileResult,
+  type DispatchOrderInput,
+  type LiveExecutionAdapterOptions,
+  type SubmitBrokerOrderInput,
+  type SubmitBrokerOrderResult,
+} from './live/index.js';

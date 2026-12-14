@@ -19,6 +19,7 @@ import { BacktestRepo } from './repos/backtest-repo.js';
 import { CandlesRepo } from './repos/candles-repo.js';
 import { InstrumentsRepo } from './repos/instruments-repo.js';
 import { JournalRepo } from './repos/journal-repo.js';
+import { LiveTradingRepo } from './repos/live-trading-repo.js';
 import { PaperTradingRepo } from './repos/paper-trading-repo.js';
 import { RiskStateRepo } from './repos/risk-state-repo.js';
 import { SettingsRepo } from './repos/settings-repo.js';
@@ -68,6 +69,7 @@ export interface StorageRuntime {
     readonly aiExplanations: AiExplanationRepo;
     readonly backtests: BacktestRepo;
     readonly paper: PaperTradingRepo;
+    readonly live: LiveTradingRepo;
     readonly journal: JournalRepo;
     readonly alerts: AlertsRepo;
   };
@@ -216,6 +218,8 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
     const backtestRepo = new BacktestRepo(conn.sqlite, auditRepo, clock);
     const paperTradingRepo = new PaperTradingRepo(conn.sqlite, auditRepo, clock);
     paperTradingRepo.ensureDefaultAccount();
+    const liveTradingRepo = new LiveTradingRepo(conn.sqlite, auditRepo, riskStateRepo, clock);
+    liveTradingRepo.ensureAccount('testnet', 'binance-spot-testnet');
 
     const resolvedAttachmentsDir =
       options.attachmentsDir ??
@@ -249,6 +253,7 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
         aiExplanations: aiExplanationsRepo,
         backtests: backtestRepo,
         paper: paperTradingRepo,
+        live: liveTradingRepo,
         journal: journalRepo,
         alerts: alertsRepo,
       },

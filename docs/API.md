@@ -83,6 +83,7 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
   - `/api/v1/risk/*`
   - `/api/v1/paper/*`
   - `/api/v1/live/*`
+  - `/api/v1/execution/*`
   - `/api/v1/approvals/*`
   - `/api/v1/auth/*`
   - `/api/v1/settings/*`
@@ -125,7 +126,9 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 ### 3.3 Strict `Idempotency-Key` Semantics
 - Required HTTP header `Idempotency-Key: lq-<ULID>` on:
   - `POST /api/v1/paper/orders`
+  - `POST /api/v1/approvals` (header or body `idempotencyKey`)
   - `POST /api/v1/approvals/:id/approve`
+  - `POST /api/v1/execution/emergency-close`
   - `POST /api/v1/live/emergency-close`
 - Maps 1:1 to `clientOrderId` (`UNIQUE` in SQLite).
 - **Exact Replay (same key + identical canonical `payloadHash`):** Returns `200 OK` with the existing persisted record; never re-submits to paper or live execution.
@@ -241,20 +244,34 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | `POST /api/v1/paper/positions/:id/close` | P6 | `no-store` | Simulates market close on paper position (audited). |
 | `GET /api/v1/paper/fills` | P6 | `no-store` | Cursor-paginated `paper_fills` history. |
 
-### 5.8 Physically Isolated Live Execution (`/api/v1/live/*` & `/api/v1/approvals/*`, Phase 8–9)
+### 5.8 Physically Isolated Live & Testnet Execution (`/api/v1/live/*`, `/api/v1/execution/*` & `/api/v1/approvals/*`, Phase 8–9)
 
-**Mandatory Route-Level Guard:** Every route in this section executes a Fastify `preHandler` that unconditionally returns `403 LIVE_LOCKED` unless `LIVE_TRADING_ENABLED === true` at boot **AND** the Auto-Trading master gate is active (except read-only reconciliation/history views when configured).
+**Mandatory Route-Level Guard:**
+- All `/api/v1/live/*` routes unconditionally return `403 LIVE_LOCKED` whenever `LIVE_TRADING_ENABLED !== true` at boot.
+- `/api/v1/approvals/*` and `/api/v1/execution/*` (excluding read-only `GET /api/v1/execution/status`) return `403 LIVE_LOCKED` whenever both `LIVE_TRADING_ENABLED !== true` and `BINANCE_TESTNET_ENABLED !== true`, and reject any request targeting `executionTarget: 'live'` with `403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED !== true`.
 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
+| `POST /api/v1/approvals` | P8 | `no-store` | Evaluates `@liqora/risk-engine` up front; persists `PENDING` approval ticket bound to `approvalHash` + `lq-<ULID>` idempotency key, or returns structured risk veto (`422 RISK_REJECTED`, `423 EMERGENCY_STOP_ACTIVE`, `423 TILT_LOCKED`, `503 FEED_STALE`). |
 | `GET /api/v1/approvals` | P8 | `no-store` | Cursor-paginated `approval_requests` (pending + historical). |
-| `POST /api/v1/approvals/:id/approve` | P8 | `no-store` | Requires `Idempotency-Key` + `{ payloadHash }`. Re-runs Risk Engine, mints 30s HMAC token, writes-ahead `OrderRequested`, submits via `LiveExecutionAdapter`. |
-| `POST /api/v1/approvals/:id/reject` | P8 | `no-store` | Rejects pending proposal with optional note (audited). |
-| `GET /api/v1/live/account` | P8 | `no-store` | Synced live broker balance/equity (never exposes API keys). |
-| `GET /api/v1/live/orders` | P8 | `no-store` | Cursor-paginated `live_orders`; highlights any `UNKNOWN` order lock. |
-| `POST /api/v1/live/orders/:id/reconcile` | P8 | `no-store` | Queries broker by `clientOrderId` to resolve `UNKNOWN` state and release lock if clean. |
-| `GET /api/v1/live/positions` | P8 | `no-store` | Lists open/closed `live_positions`. |
-| `POST /api/v1/live/emergency-close` | P8 | `no-store` | **Separate explicit endpoint.** Requires `Idempotency-Key` + `{ confirmationPhrase: "CLOSE_ALL" }` and active Emergency Stop to market-close open live positions. |
+| `GET /api/v1/approvals/:id` | P8 | `no-store` | Inspects approval ticket and linked execution order (if dispatched). |
+| `POST /api/v1/approvals/:id/approve` | P8 | `no-store` | Requires `Idempotency-Key` + `{ approvalHash }` (or `payloadHash`). Re-verifies hash, TTL, E-Stop, and fresh Risk Engine state; mints 30s HMAC token, writes-ahead `OrderRequested`, submits via `LiveExecutionAdapter` to Testnet/Live broker. |
+| `POST /api/v1/approvals/:id/reject` | P8 | `no-store` | Rejects pending proposal with reason (audited). |
+| `GET /api/v1/execution/status` | P8 | `no-store` | Returns broker & safety gate status (`liveTradingEnabled`, `binanceTestnetEnabled`, `unknownOrderLockActive`, Testnet/Live adapter health; zero secrets). |
+| `GET /api/v1/execution/account` | P8 | `no-store` | Synced account balance/equity + `LIVE` scope `risk_state` (zero API keys). |
+| `POST /api/v1/execution/account/sync` | P8 | `no-store` | Queries Testnet broker `/api/v3/account` and updates synced balance/equity. |
+| `GET /api/v1/execution/orders` | P8 | `no-store` | Cursor-paginated `live_orders`; surfaces `UNKNOWN` orders. |
+| `GET /api/v1/execution/orders/:id` | P8 | `no-store` | Inspects single execution order and persisted broker fills. |
+| `POST /api/v1/execution/orders/:id/cancel` | P8 | `no-store` | Cancels open order on broker (`DELETE /api/v3/order`) and SQLite (audited). |
+| `POST /api/v1/execution/orders/:id/reconcile` | P8 | `no-store` | Queries broker by `clientOrderId` (`origClientOrderId`) to resolve `UNKNOWN` state and clear entry lock. |
+| `GET /api/v1/execution/fills` | P8 | `no-store` | Cursor-paginated `live_fills` history. |
+| `GET /api/v1/execution/positions` | P8 | `no-store` | Lists open/closed `live_positions`. |
+| `POST /api/v1/execution/emergency-close` | P8 | `no-store` | Requires `Idempotency-Key`, `{ confirmationPhrase: "CLOSE_ALL", reason }`, and engaged Emergency Stop to cancel pending approvals and open broker orders. |
+| `GET /api/v1/live/account` | P8 | `no-store` | Hard-locked (`403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`). |
+| `GET /api/v1/live/orders` | P8 | `no-store` | Hard-locked (`403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`). |
+| `POST /api/v1/live/orders/:id/reconcile` | P8 | `no-store` | Hard-locked (`403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`). |
+| `GET /api/v1/live/positions` | P8 | `no-store` | Hard-locked (`403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`). |
+| `POST /api/v1/live/emergency-close` | P8 | `no-store` | Hard-locked (`403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`). |
 
 ### 5.9 Trade Journal & Disk Attachments (Phase 7)
 
@@ -438,6 +455,7 @@ During the HTTP Upgrade request for `GET /ws`:
 | `signals` | Global | Setup detections, deterministic grades, async AI rationale attachments |
 | `risk_state` | Global | Open exposure, daily/weekly loss, Tilt lock, Emergency Stop state |
 | `paper_ledger` | Global | `PAPER_SIMULATED` account, open orders, open positions, and recent fills |
+| `execution` | Global | Phase 8 approval ticket updates, broker order status, fills, and E-Stop cancel-all deltas |
 | `alerts` | Global | In-app toast + audio chime triggers |
 | `system_health` | Global | Watchdog status, per-symbol feed health, AI circuit breaker state |
 | `mode_state` | Global | Active operating mode, Auto-Trading gate, pending approval count |

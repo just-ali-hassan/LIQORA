@@ -797,3 +797,167 @@ export const alertDeliveries = sqliteTable(
     check('chk_alert_deliveries_attempts', sql`${table.attemptCount} >= 0`),
   ],
 );
+
+export const liveAccounts = sqliteTable(
+  'live_accounts',
+  {
+    id: text('id').primaryKey(),
+    provider: text('provider').notNull(),
+    executionTarget: text('execution_target').notNull().default('testnet'),
+    accountLabel: text('account_label').notNull(),
+    baseCurrency: text('base_currency').notNull().default('USDT'),
+    lastSyncedBalance: text('last_synced_balance').notNull(),
+    lastSyncedEquity: text('last_synced_equity').notNull(),
+    peakEquity: text('peak_equity').notNull().default('0'),
+    lastSyncedUtcMs: integer('last_synced_utc_ms').notNull(),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_live_accounts_target_provider').on(table.executionTarget, table.provider),
+    check('chk_live_accounts_target', sql`${table.executionTarget} IN ('testnet','live')`),
+  ],
+);
+
+export const approvalRequests = sqliteTable(
+  'approval_requests',
+  {
+    id: text('id').primaryKey(),
+    clientOrderId: text('client_order_id').notNull().unique(),
+    signalId: text('signal_id'),
+    strategyId: text('strategy_id').notNull(),
+    provider: text('provider').notNull().default('binance-spot-testnet'),
+    executionTarget: text('execution_target').notNull(),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    orderType: text('order_type').notNull(),
+    entryPrice: text('entry_price').notNull(),
+    stopLoss: text('stop_loss').notNull(),
+    takeProfit: text('take_profit').notNull(),
+    quantity: text('quantity').notNull(),
+    riskAmount: text('risk_amount').notNull(),
+    riskPercent: real('risk_percent').notNull(),
+    filledQuantity: text('filled_quantity').notNull().default('0'),
+    brokerOrderId: text('broker_order_id'),
+    riskSnapshotJson: text('risk_snapshot_json').notNull(),
+    approvalHash: text('approval_hash').notNull(),
+    status: text('status').notNull(),
+    decisionReason: text('decision_reason'),
+    createdAtUtcMs: integer('created_at_utc_ms').notNull(),
+    expiresAtUtcMs: integer('expires_at_utc_ms').notNull(),
+    approvedAtUtcMs: integer('approved_at_utc_ms'),
+    dispatchedAtUtcMs: integer('dispatched_at_utc_ms'),
+    terminalAtUtcMs: integer('terminal_at_utc_ms'),
+  },
+  (table) => [
+    index('idx_approval_requests_status').on(table.status, table.expiresAtUtcMs),
+    index('idx_approval_requests_created').on(table.createdAtUtcMs, table.id),
+    check('chk_approval_requests_target', sql`${table.executionTarget} IN ('testnet','live')`),
+    check('chk_approval_requests_side', sql`${table.side} IN ('BUY','SELL')`),
+    check('chk_approval_requests_type', sql`${table.orderType} IN ('MARKET','LIMIT','STOP')`),
+    check(
+      'chk_approval_requests_status',
+      sql`${table.status} IN ('PENDING','APPROVED','DISPATCHED','FILLED','PARTIAL','REJECTED','EXPIRED','CANCELLED')`,
+    ),
+  ],
+);
+
+export const liveOrders = sqliteTable(
+  'live_orders',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => liveAccounts.id),
+    approvalRequestId: text('approval_request_id').references(() => approvalRequests.id),
+    clientOrderId: text('client_order_id').notNull().unique(),
+    brokerOrderId: text('broker_order_id'),
+    executionTarget: text('execution_target').notNull(),
+    provider: text('provider').notNull(),
+    strategyId: text('strategy_id').notNull(),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    orderType: text('order_type').notNull(),
+    qty: text('qty').notNull(),
+    entryPrice: text('entry_price').notNull(),
+    slPrice: text('sl_price').notNull(),
+    tpPrice: text('tp_price').notNull(),
+    filledQty: text('filled_qty').notNull().default('0'),
+    avgFillPrice: text('avg_fill_price'),
+    payloadHash: text('payload_hash').notNull(),
+    mode: text('mode').notNull().default('APPROVAL'),
+    status: text('status').notNull(),
+    rejectReason: text('reject_reason'),
+    reconciliationNote: text('reconciliation_note'),
+    createdUtcMs: integer('created_utc_ms').notNull(),
+    updatedUtcMs: integer('updated_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_live_orders_status').on(table.status, table.updatedUtcMs),
+    index('idx_live_orders_created').on(table.createdUtcMs, table.id),
+    check('chk_live_orders_target', sql`${table.executionTarget} IN ('testnet','live')`),
+    check('chk_live_orders_side', sql`${table.side} IN ('BUY','SELL')`),
+    check('chk_live_orders_type', sql`${table.orderType} IN ('MARKET','LIMIT','STOP')`),
+    check('chk_live_orders_mode', sql`${table.mode} IN ('APPROVAL','TURBO')`),
+    check(
+      'chk_live_orders_status',
+      sql`${table.status} IN ('SUBMITTING','ACKNOWLEDGED','PARTIALLY_FILLED','FILLED','CANCELLED','BROKER_REJECTED','UNKNOWN','CLOSED')`,
+    ),
+  ],
+);
+
+export const livePositions = sqliteTable(
+  'live_positions',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => liveAccounts.id),
+    entryOrderId: text('entry_order_id')
+      .notNull()
+      .references(() => liveOrders.id),
+    executionTarget: text('execution_target').notNull(),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    qty: text('qty').notNull(),
+    avgEntryPrice: text('avg_entry_price').notNull(),
+    slPrice: text('sl_price').notNull(),
+    tpPrice: text('tp_price').notNull(),
+    riskAmount: text('risk_amount').notNull(),
+    riskPct: real('risk_pct').notNull(),
+    status: text('status').notNull(),
+    realizedPnl: text('realized_pnl').notNull().default('0'),
+    openedUtcMs: integer('opened_utc_ms').notNull(),
+    closedUtcMs: integer('closed_utc_ms'),
+  },
+  (table) => [
+    index('idx_live_positions_open').on(table.accountId, table.status),
+    check('chk_live_positions_target', sql`${table.executionTarget} IN ('testnet','live')`),
+    check('chk_live_positions_side', sql`${table.side} IN ('LONG','SHORT')`),
+    check('chk_live_positions_status', sql`${table.status} IN ('OPEN','CLOSED')`),
+  ],
+);
+
+export const liveFills = sqliteTable(
+  'live_fills',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => liveOrders.id),
+    brokerFillId: text('broker_fill_id').notNull().unique(),
+    executionTarget: text('execution_target').notNull(),
+    symbol: text('symbol').notNull(),
+    side: text('side').notNull(),
+    price: text('price').notNull(),
+    qty: text('qty').notNull(),
+    fee: text('fee').notNull(),
+    feeAsset: text('fee_asset').notNull(),
+    filledUtcMs: integer('filled_utc_ms').notNull(),
+  },
+  (table) => [
+    index('idx_live_fills_order').on(table.orderId, table.filledUtcMs),
+    index('idx_live_fills_filled').on(table.filledUtcMs, table.id),
+    check('chk_live_fills_target', sql`${table.executionTarget} IN ('testnet','live')`),
+    check('chk_live_fills_side', sql`${table.side} IN ('BUY','SELL')`),
+  ],
+);

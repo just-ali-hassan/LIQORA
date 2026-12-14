@@ -8,6 +8,7 @@ export const WsGlobalTopicSchema = z.enum([
   'signals',
   'risk_state',
   'paper_ledger',
+  'execution',
   'alerts',
   'system_health',
   'mode_state',

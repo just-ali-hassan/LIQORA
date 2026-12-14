@@ -11,6 +11,7 @@ import {
 import type { StorageRuntime } from '@liqora/storage';
 import type { BackendConfig } from '../config.js';
 import type { LiqoraEventBus } from '../services/event-bus.js';
+import type { ExecutionService } from '../services/execution-service.js';
 import type { PaperService } from '../services/paper-service.js';
 import type { WsHub } from '../ws/hub.js';
 import { sendDomainError, sendSuccess } from './helpers.js';
@@ -22,6 +23,7 @@ export interface SafetyRouteDeps {
   eventBus: LiqoraEventBus;
   wsHub: WsHub;
   paperService?: PaperService;
+  executionService?: ExecutionService;
 }
 
 export function registerSafetyRoutes(app: FastifyInstance, deps: SafetyRouteDeps): void {
@@ -66,6 +68,25 @@ export function registerSafetyRoutes(app: FastifyInstance, deps: SafetyRouteDeps
       });
     }
 
+    let cancelledApprovalsCount = 0;
+    let cancelledOrdersCount = 0;
+    if (scopes.includes('LIVE')) {
+      if (deps.executionService) {
+        const stopOutcome = await deps.executionService.handleEmergencyStopEngaged(reason, {
+          source: 'api:safety:emergency-stop',
+          correlationId: String(request.id),
+        });
+        cancelledApprovalsCount = stopOutcome.cancelledApprovalsCount;
+        cancelledOrdersCount = stopOutcome.cancelledOrdersCount;
+      } else {
+        const cancelled = deps.storage.repos.live.cancelPendingApprovalsOnEStop(reason, {
+          source: 'api:safety:emergency-stop',
+          correlationId: String(request.id),
+        });
+        cancelledApprovalsCount = cancelled.length;
+      }
+    }
+
     deps.storage.repos.audit.append({
       eventType: 'EmergencyStopEngaged',
       occurredUtcMs: deps.clock.nowUtcMs(),
@@ -75,6 +96,8 @@ export function registerSafetyRoutes(app: FastifyInstance, deps: SafetyRouteDeps
         scopes,
         reason,
         closeOpenPositionsOnStop,
+        cancelledApprovalsCount,
+        cancelledOrdersCount,
       },
     });
 
@@ -83,7 +106,13 @@ export function registerSafetyRoutes(app: FastifyInstance, deps: SafetyRouteDeps
       type: 'EmergencyStopEngaged',
       source: 'api:safety',
       correlationId: String(request.id),
-      payload: { scopes, reason, closeOpenPositionsOnStop },
+      payload: {
+        scopes,
+        reason,
+        closeOpenPositionsOnStop,
+        cancelledApprovalsCount,
+        cancelledOrdersCount,
+      },
     });
     deps.wsHub.broadcastDelta('risk_state', safetyState);
     deps.wsHub.broadcastDelta('mode_state', {
@@ -91,6 +120,7 @@ export function registerSafetyRoutes(app: FastifyInstance, deps: SafetyRouteDeps
       liveTradingEnabled: safetyState.liveTradingEnabled,
       autoTradingGate: safetyState.autoTradingGate,
       emergencyStopEngaged: true,
+      pendingApprovalsCount: deps.storage.repos.live.countPendingApprovals(),
     });
 
     return sendSuccess(request, reply, deps.clock, safetyState);
@@ -182,7 +212,15 @@ export function registerSafetyRoutes(app: FastifyInstance, deps: SafetyRouteDeps
       );
     }
 
-    if (deps.paperService) {
+    if (parsed.data.scope === 'LIVE') {
+      deps.storage.repos.live.overrideLiveTilt({
+        reason: parsed.data.reason,
+        audit: {
+          source: 'api:safety:tilt-override',
+          correlationId: String(request.id),
+        },
+      });
+    } else if (deps.paperService) {
       deps.paperService.overrideTilt(parsed.data.reason, {
         source: 'api:safety:tilt-override',
         correlationId: String(request.id),

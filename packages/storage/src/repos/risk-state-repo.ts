@@ -41,6 +41,34 @@ function computeIsoWeekStartUtc(utcMs: number): string {
   return monday.toISOString().slice(0, 10);
 }
 
+const PNL_SCALE = 8;
+const PNL_SCALE_FACTOR = 10n ** BigInt(PNL_SCALE);
+
+function parseDecimalScaled(value: string): bigint {
+  const trimmed = value.trim();
+  const match = /^(-)?(\d+)(?:\.(\d+))?$/.exec(trimmed);
+  if (!match) {
+    return 0n;
+  }
+  const neg = match[1] === '-';
+  const intPart = BigInt(match[2] ?? '0');
+  const fracRaw = (match[3] ?? '').slice(0, PNL_SCALE).padEnd(PNL_SCALE, '0');
+  const fracPart = BigInt(fracRaw || '0');
+  const abs = intPart * PNL_SCALE_FACTOR + fracPart;
+  return neg ? -abs : abs;
+}
+
+function formatDecimalScaled(scaled: bigint, decimals = 2): string {
+  const neg = scaled < 0n;
+  const abs = neg ? -scaled : scaled;
+  const divisor = 10n ** BigInt(PNL_SCALE - decimals);
+  const rounded = abs / divisor;
+  const factor = 10n ** BigInt(decimals);
+  const intPart = rounded / factor;
+  const fracPart = (rounded % factor).toString().padStart(decimals, '0');
+  return `${neg && rounded > 0n ? '-' : ''}${intPart.toString()}.${fracPart}`;
+}
+
 function mapRiskStateRow(row: RawRiskStateRow): RiskState {
   return RiskStateSchema.parse({
     scope: row.scope,
@@ -198,5 +226,152 @@ export class RiskStateRepo {
       );
 
     return this.get(validatedScope);
+  }
+
+  rolloverWindowsIfNeeded(scope: RiskScope, nowUtcMs = this.#clock.nowUtcMs()): RiskState {
+    const validatedScope = RiskScopeSchema.parse(scope);
+    const current = this.get(validatedScope);
+    const currentDaily = formatUtcDate(nowUtcMs);
+    const currentWeekly = computeIsoWeekStartUtc(nowUtcMs);
+
+    const dailyChanged = current.dailyWindowDateUtc !== currentDaily;
+    const weeklyChanged = current.weeklyWindowStartUtc !== currentWeekly;
+
+    if (!dailyChanged && !weeklyChanged) {
+      return current;
+    }
+
+    this.#sqlite
+      .prepare(
+        `UPDATE risk_state
+         SET daily_realized_pnl = CASE WHEN ? = 1 THEN '0' ELSE daily_realized_pnl END,
+             daily_loss_pct = CASE WHEN ? = 1 THEN 0.0 ELSE daily_loss_pct END,
+             daily_trade_count = CASE WHEN ? = 1 THEN 0 ELSE daily_trade_count END,
+             daily_window_date_utc = ?,
+             weekly_realized_pnl = CASE WHEN ? = 1 THEN '0' ELSE weekly_realized_pnl END,
+             weekly_loss_pct = CASE WHEN ? = 1 THEN 0.0 ELSE weekly_loss_pct END,
+             weekly_window_start_utc = ?,
+             updated_utc_ms = ?
+         WHERE scope = ?`,
+      )
+      .run(
+        dailyChanged ? 1 : 0,
+        dailyChanged ? 1 : 0,
+        dailyChanged ? 1 : 0,
+        currentDaily,
+        weeklyChanged ? 1 : 0,
+        weeklyChanged ? 1 : 0,
+        currentWeekly,
+        nowUtcMs,
+        validatedScope,
+      );
+
+    return this.get(validatedScope);
+  }
+
+  incrementDailyTradeCount(scope: RiskScope, nowUtcMs = this.#clock.nowUtcMs()): RiskState {
+    const rolled = this.rolloverWindowsIfNeeded(scope, nowUtcMs);
+    this.#sqlite
+      .prepare(
+        `UPDATE risk_state
+         SET daily_trade_count = ?,
+             updated_utc_ms = ?
+         WHERE scope = ?`,
+      )
+      .run(rolled.dailyTradeCount + 1, nowUtcMs, rolled.scope);
+    return this.get(rolled.scope);
+  }
+
+  recordClosedTradeOutcome(
+    scope: RiskScope,
+    input: {
+      readonly realizedPnl: string;
+      readonly accountEquity: string;
+      readonly tiltConsecutiveLosses?: number;
+      readonly maxDailyLossPct?: number;
+      readonly nowUtcMs?: number;
+    },
+  ): RiskState {
+    const nowUtcMs = input.nowUtcMs ?? this.#clock.nowUtcMs();
+    const rolled = this.rolloverWindowsIfNeeded(scope, nowUtcMs);
+    const pnlScaled = parseDecimalScaled(input.realizedPnl);
+    const equityScaled = parseDecimalScaled(input.accountEquity);
+
+    const nextDailyPnl = parseDecimalScaled(rolled.dailyRealizedPnl) + pnlScaled;
+    const nextWeeklyPnl = parseDecimalScaled(rolled.weeklyRealizedPnl) + pnlScaled;
+
+    const computeLossPct = (pnlVal: bigint): number => {
+      if (pnlVal >= 0n || equityScaled <= 0n) {
+        return 0;
+      }
+      const lossAbs = -pnlVal;
+      const pctBps = (lossAbs * 10_000n) / equityScaled;
+      return Number(pctBps) / 100;
+    };
+
+    const dailyLossPct = computeLossPct(nextDailyPnl);
+    const weeklyLossPct = computeLossPct(nextWeeklyPnl);
+    const nextConsecutiveLosses = pnlScaled < 0n ? rolled.consecutiveLosses + 1 : 0;
+    const tiltThreshold = input.tiltConsecutiveLosses ?? 3;
+    const dailyCap = input.maxDailyLossPct ?? 3.0;
+
+    let tiltLocked = rolled.tiltLocked;
+    let tiltLockReason = rolled.tiltLockReason;
+    let tiltCooldownUntilUtcMs = rolled.tiltCooldownUntilUtcMs;
+
+    if (nextConsecutiveLosses >= tiltThreshold) {
+      tiltLocked = true;
+      tiltLockReason = `${tiltThreshold}_CONSECUTIVE_LOSSES`;
+      tiltCooldownUntilUtcMs = Date.UTC(
+        new Date(nowUtcMs).getUTCFullYear(),
+        new Date(nowUtcMs).getUTCMonth(),
+        new Date(nowUtcMs).getUTCDate() + 1,
+        0,
+        0,
+        0,
+        0,
+      );
+    } else if (dailyLossPct >= dailyCap) {
+      tiltLocked = true;
+      tiltLockReason = 'DAILY_LOSS_LIMIT';
+      tiltCooldownUntilUtcMs = Date.UTC(
+        new Date(nowUtcMs).getUTCFullYear(),
+        new Date(nowUtcMs).getUTCMonth(),
+        new Date(nowUtcMs).getUTCDate() + 1,
+        0,
+        0,
+        0,
+        0,
+      );
+    }
+
+    this.#sqlite
+      .prepare(
+        `UPDATE risk_state
+         SET daily_realized_pnl = ?,
+             daily_loss_pct = ?,
+             weekly_realized_pnl = ?,
+             weekly_loss_pct = ?,
+             consecutive_losses = ?,
+             tilt_locked = ?,
+             tilt_lock_reason = ?,
+             tilt_cooldown_until_utc_ms = ?,
+             updated_utc_ms = ?
+         WHERE scope = ?`,
+      )
+      .run(
+        formatDecimalScaled(nextDailyPnl, 2),
+        dailyLossPct,
+        formatDecimalScaled(nextWeeklyPnl, 2),
+        weeklyLossPct,
+        nextConsecutiveLosses,
+        tiltLocked ? 1 : 0,
+        tiltLockReason,
+        tiltCooldownUntilUtcMs,
+        nowUtcMs,
+        rolled.scope,
+      );
+
+    return this.get(rolled.scope);
   }
 }

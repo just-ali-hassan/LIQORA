@@ -45,8 +45,9 @@
   - Starter Live Symbols: `BTCUSDT`, `ETHUSDT`, `SOLUSDT` across `15m`, `1h`, `4h`, `1D`
   - **Config-Driven Scope:** Endpoint bases, stream path templates, and symbol filters live in adapter config so USD-M Futures (`fapi.binance.com`) can be added later without modifying `apps/web` or `analysis-engine`.
 - **Binance Spot Testnet (Phase 8 Mandatory Staging):**
-  - Endpoints: `https://testnet.binance.vision` (REST) and `wss://testnet.binance.vision/ws` (WS).
-  - Mandatory staging verification target for signed order submission, `newClientOrderId` idempotency, 30s HMAC approval tokens, and `UNKNOWN` order reconciliation prior to any live capital testing.
+  - Endpoints: `https://testnet.binance.vision` (REST, strictly allowlisted by `assertAllowedTestnetBaseUrl`) and `wss://testnet.binance.vision/ws` (WS).
+  - Implemented in `packages/execution/src/live/binance-testnet-broker.ts` (`BinanceSpotTestnetBroker`) using Node 22 built-in `fetch`, `AbortController` (`10s` order timeout), and `node:crypto` HMAC-SHA256 signing behind injectable `BrokerFetchFn` and `Clock`.
+  - Enforces single-use 30s HMAC approval token verification (`verifyApprovalToken`), maps `lq-<ULID>` idempotency keys directly to `newClientOrderId`, handles `UNKNOWN` timeout reconciliation (`GET /api/v3/order?origClientOrderId=...`), supports E-Stop open-order cancel-all (`DELETE /api/v3/openOrders`), and scrubs API keys/secrets/signatures from all logs, errors, and audit records.
 
 ### 3.2 Proactive 23-Hour WebSocket Reconnect
 Binance enforces a hard 24-hour maximum lifetime on WebSocket connections. `BinancePublicAdapter` schedules a proactive rotation at **`~23 hours` (`82,800s`)**:

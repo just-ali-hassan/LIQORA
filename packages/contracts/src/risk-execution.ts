@@ -289,3 +289,236 @@ export const ApprovalTokenClaimsSchema = z
   })
   .strict();
 export type ApprovalTokenClaimsRecord = z.infer<typeof ApprovalTokenClaimsSchema>;
+
+/**
+ * Phase 8 Slice 8B: Execution order, fill, position, account, and REST request/response contracts.
+ */
+export const ExecutionModeSchema = z.enum(['APPROVAL', 'TURBO']);
+export type ExecutionMode = z.infer<typeof ExecutionModeSchema>;
+
+export const ExecutionOrderStatusSchema = z.enum([
+  'SUBMITTING',
+  'ACKNOWLEDGED',
+  'PARTIALLY_FILLED',
+  'FILLED',
+  'CANCELLED',
+  'BROKER_REJECTED',
+  'UNKNOWN',
+  'CLOSED',
+]);
+export type ExecutionOrderStatus = z.infer<typeof ExecutionOrderStatusSchema>;
+
+export const ExecutionPositionSideSchema = z.enum(['LONG', 'SHORT']);
+export type ExecutionPositionSide = z.infer<typeof ExecutionPositionSideSchema>;
+
+export const ExecutionPositionStatusSchema = z.enum(['OPEN', 'CLOSED']);
+export type ExecutionPositionStatus = z.infer<typeof ExecutionPositionStatusSchema>;
+
+export const ExecutionAccountSchema = z
+  .object({
+    id: UlidSchema,
+    provider: z.string().min(1),
+    executionTarget: ExecutionTargetSchema,
+    accountLabel: z.string().min(1),
+    baseCurrency: z.string().min(1),
+    lastSyncedBalance: DecimalStringSchema,
+    lastSyncedEquity: DecimalStringSchema,
+    peakEquity: DecimalStringSchema,
+    lastSyncedUtcMs: UtcMsSchema,
+    createdUtcMs: UtcMsSchema,
+  })
+  .strict();
+export type ExecutionAccount = z.infer<typeof ExecutionAccountSchema>;
+
+export const ExecutionOrderSchema = z
+  .object({
+    id: UlidSchema,
+    accountId: UlidSchema,
+    approvalRequestId: UlidSchema.nullable(),
+    clientOrderId: ClientOrderIdSchema,
+    brokerOrderId: z.string().min(1).nullable(),
+    executionTarget: ExecutionTargetSchema,
+    provider: z.string().min(1),
+    strategyId: z.string().min(1),
+    symbol: z.string().trim().min(1).max(32),
+    side: ExecutionOrderSideSchema,
+    orderType: ExecutionOrderTypeSchema,
+    qty: DecimalStringSchema,
+    entryPrice: DecimalStringSchema,
+    slPrice: DecimalStringSchema,
+    tpPrice: DecimalStringSchema,
+    filledQty: DecimalStringSchema,
+    avgFillPrice: DecimalStringSchema.nullable(),
+    payloadHash: z.string().regex(/^[0-9a-f]{64}$/),
+    mode: ExecutionModeSchema,
+    status: ExecutionOrderStatusSchema,
+    rejectReason: z.string().nullable(),
+    reconciliationNote: z.string().nullable(),
+    createdUtcMs: UtcMsSchema,
+    updatedUtcMs: UtcMsSchema,
+  })
+  .strict();
+export type ExecutionOrder = z.infer<typeof ExecutionOrderSchema>;
+
+export const ExecutionFillSchema = z
+  .object({
+    id: UlidSchema,
+    orderId: UlidSchema,
+    brokerFillId: z.string().min(1),
+    executionTarget: ExecutionTargetSchema,
+    symbol: z.string().trim().min(1).max(32),
+    side: ExecutionOrderSideSchema,
+    price: DecimalStringSchema,
+    qty: DecimalStringSchema,
+    fee: DecimalStringSchema,
+    feeAsset: z.string().min(1),
+    filledUtcMs: UtcMsSchema,
+  })
+  .strict();
+export type ExecutionFill = z.infer<typeof ExecutionFillSchema>;
+
+export const ExecutionPositionSchema = z
+  .object({
+    id: UlidSchema,
+    accountId: UlidSchema,
+    entryOrderId: UlidSchema,
+    executionTarget: ExecutionTargetSchema,
+    symbol: z.string().trim().min(1).max(32),
+    side: ExecutionPositionSideSchema,
+    qty: DecimalStringSchema,
+    avgEntryPrice: DecimalStringSchema,
+    slPrice: DecimalStringSchema,
+    tpPrice: DecimalStringSchema,
+    riskAmount: DecimalStringSchema,
+    riskPct: z.number().finite().nonnegative(),
+    status: ExecutionPositionStatusSchema,
+    realizedPnl: DecimalStringSchema,
+    openedUtcMs: UtcMsSchema,
+    closedUtcMs: UtcMsSchema.nullable(),
+  })
+  .strict();
+export type ExecutionPosition = z.infer<typeof ExecutionPositionSchema>;
+
+export const ExecutionAdapterHealthViewSchema = z
+  .object({
+    adapterId: z.string().min(1),
+    executionTarget: ExecutionTargetSchema,
+    enabled: z.boolean(),
+    configured: z.boolean(),
+    baseUrl: z.string().nullable(),
+    clockDriftMs: z.number().finite().nonnegative().nullable(),
+    unknownOrderLockActive: z.boolean(),
+    reason: z.string().min(1),
+  })
+  .strict();
+export type ExecutionAdapterHealthView = z.infer<typeof ExecutionAdapterHealthViewSchema>;
+
+export const ExecutionBrokerStatusSchema = z
+  .object({
+    liveTradingEnabled: z.boolean(),
+    binanceTestnetEnabled: z.boolean(),
+    autoTradingGate: z.boolean(),
+    mode: z.enum(['SIGNAL', 'APPROVAL', 'TURBO']),
+    emergencyStopEngaged: z.boolean(),
+    unknownOrderLockActive: z.boolean(),
+    pendingApprovalsCount: z.number().int().nonnegative(),
+    testnet: ExecutionAdapterHealthViewSchema,
+    live: ExecutionAdapterHealthViewSchema,
+  })
+  .strict();
+export type ExecutionBrokerStatus = z.infer<typeof ExecutionBrokerStatusSchema>;
+
+export const CreateApprovalRequestSchema = z
+  .object({
+    idempotencyKey: ClientOrderIdSchema.optional(),
+    signalId: z.string().trim().min(1).nullable().optional(),
+    strategyId: z.string().trim().min(1).default('smc-ict-baseline'),
+    symbol: z.string().trim().min(1).max(32),
+    side: ExecutionOrderSideSchema,
+    orderType: ExecutionOrderTypeSchema,
+    entryPrice: DecimalStringSchema,
+    stopLoss: DecimalStringSchema,
+    takeProfit: DecimalStringSchema,
+    requestedQty: DecimalStringSchema.optional(),
+    requestedRiskPct: z.number().finite().positive().max(100).optional(),
+    executionTarget: ExecutionTargetSchema.default('testnet'),
+    ttlMs: z.number().int().min(1000).max(300_000).optional(),
+  })
+  .strict();
+export type CreateApprovalRequest = z.infer<typeof CreateApprovalRequestSchema>;
+
+export const ApprovalTicketIdParamsSchema = z.object({
+  id: UlidSchema,
+});
+
+export const ListApprovalsQuerySchema = z.object({
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  status: ApprovalTicketStatusSchema.optional(),
+  executionTarget: ExecutionTargetSchema.optional(),
+  symbol: z.string().trim().min(1).max(32).optional(),
+});
+
+export const ApproveTicketRequestSchema = z
+  .object({
+    approvalHash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    payloadHash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+  })
+  .strict()
+  .refine((val) => val.approvalHash !== undefined || val.payloadHash !== undefined, {
+    message: 'approvalHash (or payloadHash) is required.',
+  });
+export type ApproveTicketRequest = z.infer<typeof ApproveTicketRequestSchema>;
+
+export const RejectTicketRequestSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(500).default('Rejected by owner'),
+  })
+  .strict();
+export type RejectTicketRequest = z.infer<typeof RejectTicketRequestSchema>;
+
+export const ExecutionOrderIdParamsSchema = z.object({
+  id: UlidSchema,
+});
+
+export const ListExecutionOrdersQuerySchema = z.object({
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  status: ExecutionOrderStatusSchema.optional(),
+  executionTarget: ExecutionTargetSchema.optional(),
+  symbol: z.string().trim().min(1).max(32).optional(),
+});
+
+export const ListExecutionFillsQuerySchema = z.object({
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  orderId: UlidSchema.optional(),
+  executionTarget: ExecutionTargetSchema.optional(),
+  symbol: z.string().trim().min(1).max(32).optional(),
+});
+
+export const ListExecutionPositionsQuerySchema = z.object({
+  status: ExecutionPositionStatusSchema.optional(),
+  executionTarget: ExecutionTargetSchema.optional(),
+  symbol: z.string().trim().min(1).max(32).optional(),
+});
+
+export const CancelExecutionOrderRequestSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+
+export const EmergencyCloseExecutionRequestSchema = z
+  .object({
+    confirmationPhrase: z.literal('CLOSE_ALL'),
+    reason: z.string().trim().min(3).max(500),
+    executionTarget: ExecutionTargetSchema.default('testnet'),
+  })
+  .strict();

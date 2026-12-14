@@ -37,8 +37,8 @@ import { registerAlertRoutes } from './routes/alerts.js';
 import { registerAnalysisRoutes } from './routes/analysis.js';
 import { registerAuditRoutes } from './routes/audit.js';
 import { registerBacktestReplayRoutes } from './routes/backtest-replay.js';
+import { registerExecutionRoutes } from './routes/execution.js';
 import { registerJournalRoutes } from './routes/journal.js';
-import { registerLiveStubRoutes } from './routes/live-stub.js';
 import { registerMarketRoutes } from './routes/market.js';
 import { registerPaperRoutes } from './routes/paper.js';
 import { registerSafetyRoutes } from './routes/safety.js';
@@ -49,6 +49,7 @@ import { AlertDispatcher, type ChannelRateLimitConfig } from './services/alert-d
 import { AnalysisService } from './services/analysis-service.js';
 import { BacktestService } from './services/backtest-service.js';
 import { LiqoraEventBus } from './services/event-bus.js';
+import { ExecutionService, type ExecutionServiceOptions } from './services/execution-service.js';
 import { PaperService } from './services/paper-service.js';
 import { SlidingWindowRateLimiter } from './services/rate-limiter.js';
 import { CandleRingBuffer } from './services/ring-buffer.js';
@@ -103,6 +104,7 @@ export interface CreateBackendAppOptions {
   aiOptions?: CreateBackendAiOptions;
   telegramOptions?: CreateBackendTelegramOptions;
   alertDispatcherOptions?: CreateBackendAlertDispatcherOptions;
+  executionOptions?: ExecutionServiceOptions;
 }
 
 export interface BackendAppHandle {
@@ -118,6 +120,7 @@ export interface BackendAppHandle {
   readonly aiService: AiExplanationService;
   readonly backtestService: BacktestService;
   readonly paperService: PaperService;
+  readonly executionService: ExecutionService;
   readonly telegramClient: TelegramOutboundClient;
   readonly alertDispatcher: AlertDispatcher;
   emitMockTick(): Promise<void>;
@@ -305,6 +308,12 @@ export async function createBackendApp(
     windowMs: 60_000,
   });
 
+  const executionMutationRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 20,
+    windowMs: 60_000,
+  });
+
   let watchlistSymbols: readonly string[] = [...STARTER_WATCHLIST_SYMBOLS];
 
   const backtestService = new BacktestService({
@@ -323,6 +332,17 @@ export async function createBackendApp(
     eventBus,
     wsHub,
     getWatchlistSymbols: () => watchlistSymbols,
+  });
+
+  const executionService = new ExecutionService({
+    config,
+    clock,
+    storage,
+    marketAdapter,
+    ringBuffer,
+    eventBus,
+    wsHub,
+    ...(options.executionOptions ? { options: options.executionOptions } : {}),
   });
 
   const resolvedTelegramEnv =
@@ -557,6 +577,7 @@ export async function createBackendApp(
     eventBus,
     wsHub,
     paperService,
+    executionService,
   });
 
   registerBacktestReplayRoutes(app, {
@@ -604,7 +625,13 @@ export async function createBackendApp(
     storage,
   });
 
-  registerLiveStubRoutes(app, config);
+  registerExecutionRoutes(app, {
+    config,
+    clock,
+    storage,
+    executionService,
+    executionMutationRateLimiter,
+  });
 
   const emitMockTick = async (): Promise<void> => {
     mockAdapter.emitMockTick();
@@ -760,6 +787,7 @@ export async function createBackendApp(
     aiService,
     backtestService,
     paperService,
+    executionService,
     telegramClient,
     alertDispatcher,
     emitMockTick,

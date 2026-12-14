@@ -518,54 +518,66 @@ Accessible **only** by `LiveTradingRepo` when `LIVE_TRADING_ENABLED=true`.
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
-| `provider` | `TEXT` | `NOT NULL` | Verified broker/exchange ID |
+| `provider` | `TEXT` | `NOT NULL` | Verified broker/exchange ID (`binance-spot-testnet`, `binance-spot-live`) |
+| `execution_target` | `TEXT` | `NOT NULL DEFAULT 'testnet', CHECK(execution_target IN ('testnet','live'))` | Separates Testnet staging from Live accounts |
 | `account_label` | `TEXT` | `NOT NULL` | Owner-assigned label |
-| `base_currency` | `TEXT` | `NOT NULL` | Account currency |
+| `base_currency` | `TEXT` | `NOT NULL DEFAULT 'USDT'` | Account currency |
 | `last_synced_balance` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `last_synced_equity` | `TEXT` | `NOT NULL` | Canonical decimal |
+| `peak_equity` | `TEXT` | `NOT NULL DEFAULT '0'` | Peak equity watermark for drawdown tracking |
 | `last_synced_utc_ms` | `INTEGER` | `NOT NULL` | Last verified sync |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
 
+- **Unique Index:** `idx_live_accounts_target_provider ON live_accounts(execution_target, provider)`
+
 #### `approval_requests`
-Tracks Approval Mode proposals, exact canonical payload hashes, and owner decisions before any live order is submitted.
+Tracks Approval Mode proposals, exact canonical `approval_hash`, monotonic status transitions, and owner decisions before any broker order is submitted.
 
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
 | `client_order_id` | `TEXT` | `UNIQUE NOT NULL` | `lq-<ULID>` idempotency key |
-| `signal_id` | `TEXT` | `NULL REFERENCES signals(id)` | Source signal |
-| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Rule snapshot |
-| `provider` | `TEXT` | `NOT NULL` | Target broker |
+| `signal_id` | `TEXT` | `NULL` | Source signal ID (optional) |
+| `strategy_id` | `TEXT` | `NOT NULL` | Originating strategy identifier |
+| `provider` | `TEXT` | `NOT NULL DEFAULT 'binance-spot-testnet'` | Target broker adapter |
+| `execution_target` | `TEXT` | `NOT NULL, CHECK(execution_target IN ('testnet','live'))` | Target environment |
 | `symbol` | `TEXT` | `NOT NULL` | Symbol |
 | `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Side |
 | `order_type` | `TEXT` | `NOT NULL, CHECK(order_type IN ('MARKET','LIMIT','STOP'))` | Order type |
-| `qty` | `TEXT` | `NOT NULL` | Normalized decimal |
 | `entry_price` | `TEXT` | `NOT NULL` | Normalized decimal |
-| `sl_price` | `TEXT` | `NOT NULL` | Normalized decimal |
-| `tp_price` | `TEXT` | `NOT NULL` | Normalized decimal |
-| `estimated_risk_amount` | `TEXT` | `NOT NULL` | Estimated `$` risk |
-| `estimated_risk_pct` | `REAL` | `NOT NULL` | Estimated `%` risk |
-| `payload_canonical_json` | `TEXT` | `NOT NULL` | Exact sorted canonical JSON hashed for token verification |
-| `payload_hash` | `TEXT` | `NOT NULL` | `SHA-256` bound into the 30s approval token |
-| `mode` | `TEXT` | `NOT NULL DEFAULT 'APPROVAL' CHECK(mode = 'APPROVAL')` | Approval Mode only |
-| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('AWAITING_USER_APPROVAL','APPROVED','REJECTED','EXPIRED','RISK_REJECTED'))` | Approval lifecycle |
-| `decision_reason` | `TEXT` | `NULL` | Rejection or risk reason |
-| `expires_utc_ms` | `INTEGER` | `NOT NULL` | Preview expiration |
-| `decided_utc_ms` | `INTEGER` | `NULL` | Owner decision timestamp |
-| `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+| `stop_loss` | `TEXT` | `NOT NULL` | Normalized decimal |
+| `take_profit` | `TEXT` | `NOT NULL` | Normalized decimal |
+| `quantity` | `TEXT` | `NOT NULL` | Risk-sized canonical decimal |
+| `risk_amount` | `TEXT` | `NOT NULL` | Estimated `$` risk |
+| `risk_percent` | `REAL` | `NOT NULL` | Estimated `%` risk |
+| `filled_quantity` | `TEXT` | `NOT NULL DEFAULT '0'` | Cumulative filled quantity |
+| `broker_order_id` | `TEXT` | `NULL` | Exchange-assigned order ID once dispatched |
+| `risk_snapshot_json` | `TEXT` | `NOT NULL` | `ApprovalRiskSnapshot` JSON at evaluation time |
+| `approval_hash` | `TEXT` | `NOT NULL` | `SHA-256` bound into the 30s approval token |
+| `status` | `TEXT` | `NOT NULL, CHECK(status IN ('PENDING','APPROVED','DISPATCHED','FILLED','PARTIAL','REJECTED','EXPIRED','CANCELLED'))` | Monotonic approval lifecycle (`Slice 8A/8B`) |
+| `decision_reason` | `TEXT` | `NULL` | Rejection, cancellation, or expiration reason |
+| `created_at_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
+| `expires_at_utc_ms` | `INTEGER` | `NOT NULL` | Preview expiration |
+| `approved_at_utc_ms` | `INTEGER` | `NULL` | Owner approval timestamp |
+| `dispatched_at_utc_ms` | `INTEGER` | `NULL` | Broker dispatch timestamp |
+| `terminal_at_utc_ms` | `INTEGER` | `NULL` | Terminal transition timestamp |
 
-- **Index:** `idx_approval_requests_status ON approval_requests(status, expires_utc_ms)`
+- **Indexes:**
+  - `idx_approval_requests_status ON approval_requests(status, expires_at_utc_ms)`
+  - `idx_approval_requests_created ON approval_requests(created_at_utc_ms, id)`
 
 #### `live_orders`
 
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
-| `account_id` | `TEXT` | `NOT NULL REFERENCES live_accounts(id)` | Live account |
+| `account_id` | `TEXT` | `NOT NULL REFERENCES live_accounts(id)` | Target account |
 | `approval_request_id` | `TEXT` | `NULL REFERENCES approval_requests(id)` | Required for `APPROVAL`, null for `TURBO` |
 | `client_order_id` | `TEXT` | `UNIQUE NOT NULL` | `lq-<ULID>` sent to broker (`newClientOrderId`) |
 | `broker_order_id` | `TEXT` | `NULL` | Exchange-assigned order ID |
-| `strategy_version_id` | `TEXT` | `NOT NULL REFERENCES strategy_versions(id)` | Rule snapshot |
+| `execution_target` | `TEXT` | `NOT NULL, CHECK(execution_target IN ('testnet','live'))` | Target environment |
+| `provider` | `TEXT` | `NOT NULL` | Broker adapter ID |
+| `strategy_id` | `TEXT` | `NOT NULL` | Strategy identifier |
 | `symbol` | `TEXT` | `NOT NULL` | Symbol |
 | `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Side |
 | `order_type` | `TEXT` | `NOT NULL, CHECK(order_type IN ('MARKET','LIMIT','STOP'))` | Order type |
@@ -573,22 +585,28 @@ Tracks Approval Mode proposals, exact canonical payload hashes, and owner decisi
 | `entry_price` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `sl_price` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `tp_price` | `TEXT` | `NOT NULL` | Canonical decimal |
-| `payload_hash` | `TEXT` | `NOT NULL` | Verified token `payloadHash` |
-| `mode` | `TEXT` | `NOT NULL, CHECK(mode IN ('APPROVAL','TURBO'))` | Execution mode |
+| `filled_qty` | `TEXT` | `NOT NULL DEFAULT '0'` | Cumulative filled quantity |
+| `avg_fill_price` | `TEXT` | `NULL` | Average fill price |
+| `payload_hash` | `TEXT` | `NOT NULL` | Verified token `payloadHash` (`approvalHash`) |
+| `mode` | `TEXT` | `NOT NULL DEFAULT 'APPROVAL', CHECK(mode IN ('APPROVAL','TURBO'))` | Execution mode |
 | `status` | `TEXT` | `NOT NULL, CHECK(status IN ('SUBMITTING','ACKNOWLEDGED','PARTIALLY_FILLED','FILLED','CANCELLED','BROKER_REJECTED','UNKNOWN','CLOSED'))` | Order state machine |
+| `reject_reason` | `TEXT` | `NULL` | Rejection or cancel detail |
 | `reconciliation_note` | `TEXT` | `NULL` | Populated if order entered `UNKNOWN` |
 | `created_utc_ms` | `INTEGER` | `NOT NULL` | Creation time |
 | `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last state update |
 
-- **Index:** `idx_live_orders_status ON live_orders(status, updated_utc_ms DESC)`
+- **Indexes:**
+  - `idx_live_orders_status ON live_orders(status, updated_utc_ms)`
+  - `idx_live_orders_created ON live_orders(created_utc_ms, id)`
 
 #### `live_positions`
 
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
-| `account_id` | `TEXT` | `NOT NULL REFERENCES live_accounts(id)` | Live account |
+| `account_id` | `TEXT` | `NOT NULL REFERENCES live_accounts(id)` | Target account |
 | `entry_order_id` | `TEXT` | `NOT NULL REFERENCES live_orders(id)` | Opening order |
+| `execution_target` | `TEXT` | `NOT NULL, CHECK(execution_target IN ('testnet','live'))` | Target environment |
 | `symbol` | `TEXT` | `NOT NULL` | Symbol |
 | `side` | `TEXT` | `NOT NULL, CHECK(side IN ('LONG','SHORT'))` | Direction |
 | `qty` | `TEXT` | `NOT NULL` | Canonical decimal |
@@ -609,13 +627,20 @@ Tracks Approval Mode proposals, exact canonical payload hashes, and owner decisi
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | ULID |
-| `order_id` | `TEXT` | `NOT NULL REFERENCES live_orders(id)` | Parent live order |
+| `order_id` | `TEXT` | `NOT NULL REFERENCES live_orders(id)` | Parent live/testnet order |
 | `broker_fill_id` | `TEXT` | `UNIQUE NOT NULL` | Broker execution ID for fill dedup |
+| `execution_target` | `TEXT` | `NOT NULL, CHECK(execution_target IN ('testnet','live'))` | Target environment |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `side` | `TEXT` | `NOT NULL, CHECK(side IN ('BUY','SELL'))` | Fill side |
 | `price` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `qty` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `fee` | `TEXT` | `NOT NULL` | Canonical decimal |
 | `fee_asset` | `TEXT` | `NOT NULL` | Fee currency |
 | `filled_utc_ms` | `INTEGER` | `NOT NULL` | Execution timestamp |
+
+- **Indexes:**
+  - `idx_live_fills_order ON live_fills(order_id, filled_utc_ms)`
+  - `idx_live_fills_filled ON live_fills(filled_utc_ms, id)`
 
 ---
 

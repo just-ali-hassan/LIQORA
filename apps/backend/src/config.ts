@@ -22,6 +22,7 @@ const EnvInputSchema = z.object({
   LIQORA_PIN_HASH: z.string().trim().optional(),
   LIVE_TRADING_ENABLED: BooleanEnvSchema,
   BINANCE_PUBLIC_ENABLED: BooleanEnvSchema,
+  BINANCE_TESTNET_ENABLED: BooleanEnvSchema,
   BINANCE_REST_BASE_URL: z.string().trim().default('https://api.binance.com'),
   BINANCE_WS_BASE_URL: z.string().trim().default('wss://stream.binance.com:9443'),
   GEMINI_API_KEY: z.string().trim().optional(),
@@ -49,6 +50,7 @@ export interface BackendConfig {
   readonly pinConfigured: boolean;
   readonly liveTradingEnabled: boolean;
   readonly binancePublicEnabled: boolean;
+  readonly binanceTestnetEnabled: boolean;
   readonly binanceRestBaseUrl: string;
   readonly binanceWsBaseUrl: string;
   readonly ai: {
@@ -148,6 +150,8 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
   const liveTradingEnabled = options.overrides?.liveTradingEnabled ?? parsed.LIVE_TRADING_ENABLED;
   const binancePublicEnabled =
     options.overrides?.binancePublicEnabled ?? parsed.BINANCE_PUBLIC_ENABLED;
+  const binanceTestnetEnabled =
+    options.overrides?.binanceTestnetEnabled ?? parsed.BINANCE_TESTNET_ENABLED;
   const binanceRestBaseUrl = options.overrides?.binanceRestBaseUrl ?? parsed.BINANCE_REST_BASE_URL;
   const binanceWsBaseUrl = options.overrides?.binanceWsBaseUrl ?? parsed.BINANCE_WS_BASE_URL;
 
@@ -210,6 +214,7 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
     pinConfigured,
     liveTradingEnabled,
     binancePublicEnabled,
+    binanceTestnetEnabled,
     binanceRestBaseUrl,
     binanceWsBaseUrl,
     ai: {
@@ -270,4 +275,28 @@ export function resolveBackendTelegramConfig(
     ...(botToken && botToken.length > 0 ? { botToken } : {}),
     ...(chatId && chatId.length > 0 ? { chatId } : {}),
   };
+}
+
+/**
+ * Resolves backend-only Binance Spot Testnet API credentials strictly server-side
+ * without storing them on `BackendConfig` or serializing them in API/audit payloads.
+ */
+export function resolveBackendTestnetBrokerCredentials(
+  envFilePath: string = path.resolve(process.cwd(), '.env.local'),
+): { apiKey: string; apiSecret: string } | undefined {
+  const procKey = process.env['BINANCE_TESTNET_API_KEY']?.trim();
+  const procSecret = process.env['BINANCE_TESTNET_API_SECRET']?.trim();
+  const fileEnv = !procKey || !procSecret ? parseDotEnvFile(envFilePath) : {};
+
+  const apiKey =
+    procKey && procKey.length > 0 ? procKey : fileEnv['BINANCE_TESTNET_API_KEY']?.trim();
+  const apiSecret =
+    procSecret && procSecret.length > 0
+      ? procSecret
+      : fileEnv['BINANCE_TESTNET_API_SECRET']?.trim();
+
+  if (apiKey && apiKey.length > 0 && apiSecret && apiSecret.length > 0) {
+    return { apiKey, apiSecret };
+  }
+  return undefined;
 }
