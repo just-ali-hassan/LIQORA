@@ -12,6 +12,7 @@ export const WsGlobalTopicSchema = z.enum([
   'alerts',
   'system_health',
   'mode_state',
+  'turbo',
 ]);
 export type WsGlobalTopic = z.infer<typeof WsGlobalTopicSchema>;
 

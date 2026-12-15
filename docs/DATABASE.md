@@ -642,6 +642,61 @@ Tracks Approval Mode proposals, exact canonical `approval_hash`, monotonic statu
   - `idx_live_fills_order ON live_fills(order_id, filled_utc_ms)`
   - `idx_live_fills_filled ON live_fills(filled_utc_ms, id)`
 
+#### `turbo_state` (Phase 9 Singleton State & Pinned Policy)
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY, CHECK(id = 'default')` | Singleton row key |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'DISARMED', CHECK(status IN ('DISARMED','ARMED','AUTO_DISARMED'))` | Turbo arming state machine |
+| `disarm_reason` | `TEXT` | `NULL` | Exact `TurboDisarmReason` code |
+| `armed_at_utc_ms` | `INTEGER` | `NULL` | Last arming timestamp |
+| `expires_at_utc_ms` | `INTEGER` | `NULL` | Bounded arm TTL expiry |
+| `disarmed_at_utc_ms` | `INTEGER` | `NULL` | Last disarm / auto-disarm timestamp |
+| `policy_json` | `TEXT` | `NOT NULL` | Serialized bounded `TurboPolicyConfig` JSON |
+| `policy_hash` | `TEXT` | `NOT NULL` | Canonical SHA-256 `policyHash` |
+| `pinned_strategy_id` | `TEXT` | `NOT NULL` | Pinned strategy ID |
+| `pinned_strategy_version` | `INTEGER` | `NOT NULL` | Pinned strategy version number |
+| `pinned_strategy_hash` | `TEXT` | `NOT NULL` | Pinned strategy SHA-256 hash |
+| `daily_window_date_utc` | `TEXT` | `NULL` | UTC `YYYY-MM-DD` counter window |
+| `orders_dispatched_today` | `INTEGER` | `NOT NULL DEFAULT 0` | Autonomous daily dispatch counter |
+| `last_order_at_by_symbol_json` | `TEXT` | `NOT NULL DEFAULT '{}'` | Per-symbol cooldown map |
+| `last_dispatched_client_order_id` | `TEXT` | `NULL` | Most recent autonomous `lq-<ULID>` |
+| `owner_attested_at_utc_ms` | `INTEGER` | `NULL` | Server-recorded owner attestation timestamp |
+| `sequence` | `INTEGER` | `NOT NULL DEFAULT 0` | Monotonic state transition counter |
+| `updated_utc_ms` | `INTEGER` | `NOT NULL` | Last state update |
+
+#### `turbo_evaluations` (Phase 9 Evaluation & Autonomous Dispatch Ledger)
+
+| Column | Type | Constraints | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | ULID |
+| `idempotency_key` | `TEXT` | `UNIQUE NOT NULL` | Deterministic `lq-<ULID>` |
+| `dedup_key` | `TEXT` | `UNIQUE NOT NULL` | `<symbol>:<tf>:<candleCloseTimeUtc>:<strategyHash>` |
+| `signal_id` | `TEXT` | `NULL` | Source deterministic signal ID |
+| `symbol` | `TEXT` | `NOT NULL` | Symbol |
+| `timeframe` | `TEXT` | `NOT NULL, CHECK(timeframe IN ('15m','1h','4h','1D'))` | Candle timeframe |
+| `candle_close_time_utc_ms` | `INTEGER` | `NOT NULL` | Closed bar timestamp |
+| `strategy_id` | `TEXT` | `NOT NULL` | Evaluated strategy ID |
+| `strategy_version` | `INTEGER` | `NOT NULL` | Evaluated strategy version |
+| `strategy_hash` | `TEXT` | `NOT NULL` | Evaluated strategy hash |
+| `policy_hash` | `TEXT` | `NOT NULL` | Pinned policy hash |
+| `execution_target` | `TEXT` | `NOT NULL, CHECK(execution_target IN ('testnet','live'))` | Target environment |
+| `verdict` | `TEXT` | `NOT NULL, CHECK(verdict IN ('ALLOW_AUTO_DISPATCH','BLOCK'))` | Pure policy verdict |
+| `outcome` | `TEXT` | `NOT NULL, CHECK(outcome IN ('DISPATCHED','BLOCKED','AUTO_DISARMED','SKIPPED_NOT_ARMED','BROKER_REJECTED','BROKER_UNKNOWN'))` | Runner persistence outcome |
+| `disarm_reason` | `TEXT` | `NULL` | Populated on `AUTO_DISARMED` |
+| `block_reasons_json` | `TEXT` | `NOT NULL DEFAULT '[]'` | JSON array of `TurboBlockReason` |
+| `risk_vetoes_json` | `TEXT` | `NOT NULL DEFAULT '[]'` | JSON array of `RiskVetoCode` |
+| `live_order_id` | `TEXT` | `NULL REFERENCES live_orders(id)` | Linked write-ahead order |
+| `broker_order_id` | `TEXT` | `NULL` | Exchange-assigned order ID |
+| `detail` | `TEXT` | `NULL` | Outcome detail |
+| `evaluated_at_utc_ms` | `INTEGER` | `NOT NULL` | Evaluation timestamp |
+| `created_utc_ms` | `INTEGER` | `NOT NULL` | Insert timestamp |
+
+- **Indexes:**
+  - `UNIQUE idx_turbo_eval_candle_dedup ON turbo_evaluations(symbol, timeframe, candle_close_time_utc_ms, strategy_hash)`
+  - `idx_turbo_eval_evaluated ON turbo_evaluations(evaluated_at_utc_ms, id)`
+  - `idx_turbo_eval_outcome ON turbo_evaluations(outcome, evaluated_at_utc_ms)`
+
 ---
 
 ### 6.6 Trade Journal, Disk Attachments & Alerts
@@ -887,6 +942,7 @@ If an external actor alters or deletes a historical row, boot verification detec
 | `BacktestRepo` | `backtest_runs`, `backtest_trades`, `candles` (read), `audit_events` (append) | Backtesting Engine |
 | `PaperTradingRepo` | `paper_accounts`, `paper_account_resets`, `paper_orders`, `paper_positions`, `paper_fills`, `replay_sessions`, `risk_state (scope='PAPER')`, `audit_events` (append) | `PaperExecutionAdapter`, Paper Service, Replay |
 | `LiveTradingRepo` | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills`, `risk_state (scope='LIVE')` | `LiveExecutionAdapter` & Approval Orchestrator **only** |
+| `TurboRepo` | `turbo_state`, `turbo_evaluations`, `live_orders` (write-ahead `TURBO` insert + soak-gate read), `risk_state (scope='LIVE')`, `audit_events` (append + verify) | `TurboService` (Phase 9 runner & `/api/v1/turbo/*`) **only** |
 | `JournalRepo` | `journal_entries`, `journal_attachments`, `journal_ai_reviews`, `audit_events` (append) | Trade Journal service |
 | `AlertsRepo` | `alert_rules`, `alert_events`, `alert_deliveries`, `audit_events` (append) | Alert Dispatcher service |
 | `AuditRepo` | `audit_events` (insert + read-only query) | Event Bus sync audit subscriber |
@@ -950,3 +1006,4 @@ Combined with `dependency-cruiser` boundaries (`ARCHITECTURE.md §4`), Paper Tra
 | **Phase 6** | `backtest_runs`, `backtest_trades`, `paper_accounts`, `paper_account_resets`, `paper_orders`, `paper_positions`, `paper_fills`, `replay_sessions` |
 | **Phase 7** | `journal_entries`, `journal_attachments`, `journal_ai_reviews`, `alert_rules`, `alert_events`, `alert_deliveries` (plus disk `attachments/YYYY/MM/`) |
 | **Phase 8** | `live_accounts`, `approval_requests`, `live_orders`, `live_positions`, `live_fills` |
+| **Phase 9** | `turbo_state`, `turbo_evaluations` (`0008_known_tattoo.sql`) |

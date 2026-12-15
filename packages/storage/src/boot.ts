@@ -24,6 +24,7 @@ import { PaperTradingRepo } from './repos/paper-trading-repo.js';
 import { RiskStateRepo } from './repos/risk-state-repo.js';
 import { SettingsRepo } from './repos/settings-repo.js';
 import { StrategyRepo } from './repos/strategy-repo.js';
+import { TurboRepo } from './repos/turbo-repo.js';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_MIGRATIONS_DIR = path.join(PACKAGE_ROOT, 'drizzle');
@@ -72,6 +73,7 @@ export interface StorageRuntime {
     readonly live: LiveTradingRepo;
     readonly journal: JournalRepo;
     readonly alerts: AlertsRepo;
+    readonly turbo: TurboRepo;
   };
   readonly attachmentStore: AttachmentStore | undefined;
   quickCheck(): string;
@@ -231,6 +233,8 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
       : undefined;
     const journalRepo = new JournalRepo(conn.sqlite, auditRepo, clock, attachmentStore);
     const alertsRepo = new AlertsRepo(conn.sqlite, auditRepo, clock);
+    const turboRepo = new TurboRepo(conn.sqlite, auditRepo, riskStateRepo, clock);
+    turboRepo.ensureDefaults();
 
     return {
       dbPath: conn.dbPath,
@@ -256,6 +260,7 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
         live: liveTradingRepo,
         journal: journalRepo,
         alerts: alertsRepo,
+        turbo: turboRepo,
       },
       attachmentStore,
       quickCheck: () => runQuickCheck(conn.sqlite),

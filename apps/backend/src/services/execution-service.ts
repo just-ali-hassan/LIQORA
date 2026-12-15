@@ -13,6 +13,8 @@ import {
   type ExecutionBrokerStatus,
   type ExecutionFill,
   type ExecutionOrder,
+  type ExecutionOrderSide,
+  type ExecutionOrderType,
   type ExecutionPosition,
   type ExecutionTarget,
   type RiskEngineConfig,
@@ -26,6 +28,7 @@ import {
   LiveExecutionAdapter,
   type BrokerCredentialsProvider,
   type BrokerFetchFn,
+  type SubmitBrokerOrderResult,
 } from '@liqora/execution/live';
 import type { HybridMarketDataRouter } from '@liqora/market-data';
 import {
@@ -953,5 +956,54 @@ export class ExecutionService {
   listPositions(target: ExecutionTarget): ExecutionPosition[] {
     this.assertTargetUnlocked(target);
     return this.#deps.storage.repos.live.listPositions({ executionTarget: target });
+  }
+
+  getEmergencyStopState(): EmergencyStopState {
+    return this.#buildEmergencyStopState();
+  }
+
+  buildRiskConfig(target: ExecutionTarget): Partial<RiskEngineConfig> {
+    return this.#buildRiskConfig(target);
+  }
+
+  getTestnetClockDriftMs(): number {
+    return this.#adapter.getTestnetStatus().clockDriftMs ?? 0;
+  }
+
+  async dispatchTurboOrder(input: {
+    readonly executionTarget: ExecutionTarget;
+    readonly clientOrderId: ClientOrderId;
+    readonly symbol: string;
+    readonly side: ExecutionOrderSide;
+    readonly orderType: ExecutionOrderType;
+    readonly qty: string;
+    readonly entryPrice: string;
+    readonly payloadHash: string;
+    readonly nowUtcMs: number;
+  }): Promise<SubmitBrokerOrderResult> {
+    this.assertTargetUnlocked(input.executionTarget);
+
+    const minted = mintApprovalToken({
+      tokenId: ulid(input.nowUtcMs),
+      clientOrderId: input.clientOrderId,
+      payloadHash: input.payloadHash,
+      mode: 'TURBO',
+      issuedAtUtc: input.nowUtcMs,
+      ttlMs: 30_000,
+      secret: this.#tokenSecret,
+    });
+
+    return this.#adapter.dispatchApprovedOrder({
+      executionTarget: input.executionTarget,
+      clientOrderId: input.clientOrderId,
+      symbol: input.symbol,
+      side: input.side,
+      orderType: input.orderType,
+      qty: input.qty,
+      entryPrice: input.entryPrice,
+      payloadHash: input.payloadHash,
+      approvalToken: minted.token,
+      tokenSecret: this.#tokenSecret,
+    });
   }
 }

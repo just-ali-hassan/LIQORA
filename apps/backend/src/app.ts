@@ -45,6 +45,7 @@ import { registerSafetyRoutes } from './routes/safety.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerStrategyRoutes } from './routes/strategies.js';
 import { registerSystemRoutes } from './routes/system.js';
+import { registerTurboRoutes } from './routes/turbo.js';
 import { AlertDispatcher, type ChannelRateLimitConfig } from './services/alert-dispatcher.js';
 import { AnalysisService } from './services/analysis-service.js';
 import { BacktestService } from './services/backtest-service.js';
@@ -58,6 +59,7 @@ import {
   type TelegramDelayFn,
   type TelegramFetchFn,
 } from './services/telegram-client.js';
+import { TurboService, type TurboServiceOptions } from './services/turbo-service.js';
 import { WsHub } from './ws/hub.js';
 
 export interface CreateBackendAiOptions {
@@ -105,6 +107,7 @@ export interface CreateBackendAppOptions {
   telegramOptions?: CreateBackendTelegramOptions;
   alertDispatcherOptions?: CreateBackendAlertDispatcherOptions;
   executionOptions?: ExecutionServiceOptions;
+  turboOptions?: TurboServiceOptions;
 }
 
 export interface BackendAppHandle {
@@ -121,6 +124,7 @@ export interface BackendAppHandle {
   readonly backtestService: BacktestService;
   readonly paperService: PaperService;
   readonly executionService: ExecutionService;
+  readonly turboService: TurboService;
   readonly telegramClient: TelegramOutboundClient;
   readonly alertDispatcher: AlertDispatcher;
   emitMockTick(): Promise<void>;
@@ -314,6 +318,12 @@ export async function createBackendApp(
     windowMs: 60_000,
   });
 
+  const turboMutationRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 20,
+    windowMs: 60_000,
+  });
+
   let watchlistSymbols: readonly string[] = [...STARTER_WATCHLIST_SYMBOLS];
 
   const backtestService = new BacktestService({
@@ -343,6 +353,17 @@ export async function createBackendApp(
     eventBus,
     wsHub,
     ...(options.executionOptions ? { options: options.executionOptions } : {}),
+  });
+
+  const turboService = new TurboService({
+    config,
+    clock,
+    storage,
+    marketAdapter,
+    eventBus,
+    wsHub,
+    executionService,
+    ...(options.turboOptions ? { options: options.turboOptions } : {}),
   });
 
   const resolvedTelegramEnv =
@@ -502,12 +523,26 @@ export async function createBackendApp(
               'Paper ledger tick evaluation failed on closed candle',
             );
           }
-          void analysisService.onClosedCandle(symbol, tf, candle, provenance).catch((err) => {
-            logger.warn(
-              { symbol, tf, error: err instanceof Error ? err.message : String(err) },
-              'Deterministic analysis evaluation failed on closed candle',
-            );
-          });
+          void analysisService
+            .onClosedCandle(symbol, tf, candle, provenance)
+            .then((snapshot) => {
+              if (!snapshot) {
+                return undefined;
+              }
+              return turboService.onClosedCandle({
+                symbol,
+                tf,
+                candle,
+                provenance,
+                activeSignal: snapshot.activeSignal,
+              });
+            })
+            .catch((err) => {
+              logger.warn(
+                { symbol, tf, error: err instanceof Error ? err.message : String(err) },
+                'Deterministic analysis / Turbo evaluation failed on closed candle',
+              );
+            });
         }
       });
       streamUnsubscribes.push(unsub);
@@ -633,12 +668,20 @@ export async function createBackendApp(
     executionMutationRateLimiter,
   });
 
+  registerTurboRoutes(app, {
+    clock,
+    storage,
+    turboService,
+    turboMutationRateLimiter,
+  });
+
   const emitMockTick = async (): Promise<void> => {
     mockAdapter.emitMockTick();
     const feeds: Record<string, DataProvenance> = {};
     for (const symbol of watchlistSymbols) {
       feeds[symbol] = marketAdapter.getProvenance(symbol);
     }
+    turboService.onFeedsUpdated(feeds);
     wsHub.broadcastDelta('system_health', {
       status: Object.values(feeds).some((f) => f.feedState === 'STALE') ? 'DEGRADED' : 'OK',
       feeds,
@@ -761,6 +804,7 @@ export async function createBackendApp(
     }
     closed = true;
     unsubAlerts();
+    turboService.dispose();
     if (mockTickerTimer !== null) {
       clearInterval(mockTickerTimer);
       mockTickerTimer = null;
@@ -788,6 +832,7 @@ export async function createBackendApp(
     backtestService,
     paperService,
     executionService,
+    turboService,
     telegramClient,
     alertDispatcher,
     emitMockTick,

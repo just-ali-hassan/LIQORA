@@ -13,6 +13,7 @@ const NO_STORE_PREFIXES = [
   '/api/v1/live',
   '/api/v1/execution',
   '/api/v1/approvals',
+  '/api/v1/turbo',
   '/api/v1/auth',
   '/api/v1/settings',
   '/api/v1/snapshots',

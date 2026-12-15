@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ClientOrderIdSchema, TimeframeSchema, UtcMsSchema } from './common.js';
+import { ClientOrderIdSchema, TimeframeSchema, UlidSchema, UtcMsSchema } from './common.js';
 import { SetupGradeSchema } from './analysis.js';
 import {
   ExecutionTargetSchema,
@@ -258,3 +258,145 @@ export const TurboEvaluationVerdictSchema = z
   })
   .strict();
 export type TurboEvaluationVerdict = z.infer<typeof TurboEvaluationVerdictSchema>;
+
+/**
+ * Phase 9 Slice 9B: Server-computed Phase 8 -> Phase 9 soak-gate progress (zero client spoofing).
+ */
+export const TurboSoakGateProgressSchema = z
+  .object({
+    soakDaysCompleted: z.number().finite().nonnegative(),
+    minSoakDaysRequired: z.number().int().positive(),
+    completedApprovalTrades: z.number().int().nonnegative(),
+    minApprovalTradesRequired: z.number().int().positive(),
+    earliestApprovalTradeUtcMs: UtcMsSchema.nullable(),
+    latestApprovalTradeUtcMs: UtcMsSchema.nullable(),
+    unrecoveredUnknownOrders: z.number().int().nonnegative(),
+    riskLimitBypasses: z.number().int().nonnegative(),
+    auditChainFailures: z.number().int().nonnegative(),
+    eStopInterruptionPassed: z.boolean(),
+    tiltAuditVerified: z.boolean(),
+    ownerAttestedAtUtc: UtcMsSchema.nullable(),
+    eligible: z.boolean(),
+    unmetReasons: z.array(z.string().min(1)),
+  })
+  .strict();
+export type TurboSoakGateProgress = z.infer<typeof TurboSoakGateProgressSchema>;
+
+/**
+ * Bounded Turbo Policy configuration payload accepted by `PUT /api/v1/turbo/policy`.
+ * Excludes server-computed soak-gate metrics so clients cannot spoof soak eligibility.
+ */
+export const UpdateTurboPolicyRequestSchema = z
+  .object({
+    allowedSymbols: z.array(z.string().trim().min(1).max(32)).min(1).max(20),
+    allowedTimeframes: z.array(TimeframeSchema).min(1).max(4),
+    minGrade: TurboMinGradeSchema.default('A'),
+    pinnedStrategyId: z.string().trim().min(1).max(128).optional(),
+    pinnedStrategyVersion: z.number().int().min(1).optional(),
+    pinnedStrategyHash: Sha256HexSchema.optional(),
+    maxOrdersPerDay: z.number().int().min(1).max(20).default(3),
+    maxConsecutiveLosses: z.number().int().min(1).max(10).default(2),
+    cooldownMinutes: z.number().int().min(0).max(1440).default(30),
+    maxRiskPerTradePct: z.number().finite().positive().max(5).default(0.5),
+    maxDailyLossPct: z.number().finite().positive().max(20).default(2.0),
+    executionTarget: ExecutionTargetSchema.default('testnet'),
+    armTtlMs: z.number().int().min(60_000).max(604_800_000).default(14_400_000),
+  })
+  .strict();
+export type UpdateTurboPolicyRequest = z.infer<typeof UpdateTurboPolicyRequestSchema>;
+
+/**
+ * Partial Turbo Policy update payload accepted by `PATCH /api/v1/turbo/policy`.
+ */
+export const PatchTurboPolicyRequestSchema = UpdateTurboPolicyRequestSchema.partial().strict();
+export type PatchTurboPolicyRequest = z.infer<typeof PatchTurboPolicyRequestSchema>;
+
+/**
+ * Explicit arming confirmation payload accepted by `POST /api/v1/turbo/arm`.
+ */
+export const ArmTurboRequestSchema = z
+  .object({
+    confirmationPhrase: z.string().min(1),
+    policyHash: Sha256HexSchema,
+    pinnedStrategyHash: Sha256HexSchema,
+    ownerAttested: z.boolean().default(true),
+  })
+  .strict();
+export type ArmTurboRequest = z.infer<typeof ArmTurboRequestSchema>;
+
+/**
+ * Immediate zero-friction manual disarm payload accepted by `POST /api/v1/turbo/disarm`.
+ */
+export const DisarmTurboRequestSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(500).default('Owner manual disarm'),
+  })
+  .strict();
+export type DisarmTurboRequest = z.infer<typeof DisarmTurboRequestSchema>;
+
+export const TurboEvaluationOutcomeSchema = z.enum([
+  'DISPATCHED',
+  'BLOCKED',
+  'AUTO_DISARMED',
+  'SKIPPED_NOT_ARMED',
+  'BROKER_REJECTED',
+  'BROKER_UNKNOWN',
+]);
+export type TurboEvaluationOutcome = z.infer<typeof TurboEvaluationOutcomeSchema>;
+
+/**
+ * Persisted row from `turbo_evaluations` autonomous evaluation & dispatch ledger.
+ */
+export const TurboEvaluationRecordSchema = z
+  .object({
+    id: UlidSchema,
+    idempotencyKey: ClientOrderIdSchema,
+    dedupKey: z.string().min(1),
+    signalId: z.string().min(1).nullable(),
+    symbol: z.string().trim().min(1).max(32),
+    timeframe: TimeframeSchema,
+    candleCloseTimeUtc: UtcMsSchema,
+    strategyId: z.string().min(1),
+    strategyVersion: z.number().int().min(1),
+    strategyHash: Sha256HexSchema,
+    policyHash: Sha256HexSchema,
+    executionTarget: ExecutionTargetSchema,
+    verdict: TurboVerdictKindSchema,
+    outcome: TurboEvaluationOutcomeSchema,
+    disarmReason: TurboDisarmReasonSchema.nullable(),
+    blockReasons: z.array(TurboBlockReasonSchema),
+    riskVetoes: z.array(RiskVetoCodeSchema),
+    liveOrderId: UlidSchema.nullable(),
+    brokerOrderId: z.string().min(1).nullable(),
+    detail: z.string().nullable(),
+    evaluatedAtUtc: UtcMsSchema,
+    createdAtUtc: UtcMsSchema,
+  })
+  .strict();
+export type TurboEvaluationRecord = z.infer<typeof TurboEvaluationRecordSchema>;
+
+export const ListTurboEvaluationsQuerySchema = z.object({
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  outcome: TurboEvaluationOutcomeSchema.optional(),
+  symbol: z.string().trim().min(1).max(32).optional(),
+});
+export type ListTurboEvaluationsQuery = z.infer<typeof ListTurboEvaluationsQuerySchema>;
+
+/**
+ * Authoritative Turbo status payload returned by `GET /api/v1/turbo/status` and mutating endpoints.
+ */
+export const TurboStatusResponseSchema = z
+  .object({
+    state: TurboArmingStateSchema,
+    policy: TurboPolicyConfigSchema,
+    policyHash: Sha256HexSchema,
+    soakGate: TurboSoakGateProgressSchema,
+    activeStrategy: TurboActiveStrategySnapshotSchema.nullable(),
+    liveTradingEnabled: z.boolean(),
+    binanceTestnetEnabled: z.boolean(),
+    turboFeatureFlagEnabled: z.boolean(),
+    recentEvaluations: z.array(TurboEvaluationRecordSchema),
+  })
+  .strict();
+export type TurboStatusResponse = z.infer<typeof TurboStatusResponseSchema>;

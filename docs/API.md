@@ -85,6 +85,7 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
   - `/api/v1/live/*`
   - `/api/v1/execution/*`
   - `/api/v1/approvals/*`
+  - `/api/v1/turbo/*`
   - `/api/v1/auth/*`
   - `/api/v1/settings/*`
   - `/api/v1/snapshots/*`
@@ -273,6 +274,12 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | `POST /api/v1/live/orders/:id/reconcile` | P8 | `no-store` | Hard-locked (`403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`). |
 | `GET /api/v1/live/positions` | P8 | `no-store` | Hard-locked (`403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`). |
 | `POST /api/v1/live/emergency-close` | P8 | `no-store` | Hard-locked (`403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`). |
+| `GET /api/v1/turbo/status` | P9 | `no-store` | Returns Turbo arming state (`DISARMED \| ARMED \| AUTO_DISARMED`), bounded policy, `policyHash`, server-computed Phase 8→9 soak-gate progress, active strategy snapshot, and recent evaluation ledger entries. |
+| `GET /api/v1/turbo/evaluations` | P9 | `no-store` | Cursor-paginated `turbo_evaluations` autonomous evaluation and dispatch ledger (`outcome`, `symbol`). |
+| `PUT /api/v1/turbo/policy` | P9 | `no-store` | Rate-limited (`20 / min`). Replaces bounded Turbo policy config (server computes soak gate); automatically disarms if currently `ARMED` and audits `TurboPolicyUpdated`. |
+| `PATCH /api/v1/turbo/policy` | P9 | `no-store` | Rate-limited (`20 / min`). Partially updates bounded Turbo policy config; automatically disarms if currently `ARMED` and audits `TurboPolicyUpdated`. |
+| `POST /api/v1/turbo/arm` | P9 | `no-store` | Rate-limited (`20 / min`). Requires `{ confirmationPhrase: "TURBO", policyHash, pinnedStrategyHash }`, met server-computed soak gate, clear E-Stop, clear `UNKNOWN` lock, and rejects `executionTarget: "live"` with `403 LIVE_LOCKED` when `LIVE_TRADING_ENABLED=false`. |
+| `POST /api/v1/turbo/disarm` | P9 | `no-store` | Immediate, idempotent, zero-friction manual disarm (`DISARMED`, audited `TurboDisarmed`, broadcasts `/ws` `turbo` delta). |
 
 ### 5.9 Trade Journal & Disk Attachments (Phase 7)
 
@@ -460,6 +467,7 @@ During the HTTP Upgrade request for `GET /ws`:
 | `alerts` | Global | In-app toast + audio chime triggers |
 | `system_health` | Global | Watchdog status, per-symbol feed health, AI circuit breaker state |
 | `mode_state` | Global | Active operating mode, Auto-Trading gate, pending approval count |
+| `turbo` | Global | Phase 9 Turbo arming state, `policyHash`, soak-gate progress, autonomous dispatches, and `AUTO_DISARMED` transitions |
 
 *(To preserve mobile battery/bandwidth, `apps/web` subscribes only to the active symbol/timeframe `market:*` and `overlays:*` topics alongside global channels, unsubscribing prior topics on switch.)*
 

@@ -132,4 +132,17 @@ export {
   type ListAlertsResult,
   type RecordAlertEventInput,
 } from './repos/alerts-repo.js';
+export {
+  TurboRepo,
+  TurboRepoError,
+  buildTurboCandleDedupKey,
+  computeCanonicalTurboPolicyHash,
+  type CommitTurboWriteAheadDispatchInput,
+  type ListTurboEvaluationsOptions,
+  type ListTurboEvaluationsResult,
+  type PersistedTurboStateSnapshot,
+  type RecordBlockedTurboEvaluationInput,
+  type TurboAuditMeta,
+  type TurboRepoErrorCode,
+} from './repos/turbo-repo.js';
 export * as storageSchema from './schema.js';

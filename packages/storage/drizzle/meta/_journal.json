@@ -57,6 +57,13 @@
       "when": 1797262689060,
       "tag": "0007_mute_secret_warriors",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797341230521,
+      "tag": "0008_known_tattoo",
+      "breakpoints": true
     }
   ]
 }

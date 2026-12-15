@@ -63,6 +63,14 @@ export const AuditEventTypeSchema = z.enum([
   'SessionCreated',
   'AllSessionsRevoked',
   'AuthLockoutTriggered',
+  'TurboPolicyUpdated',
+  'TurboArmRequested',
+  'TurboArmed',
+  'TurboArmRejected',
+  'TurboDisarmed',
+  'TurboAutoDisarmed',
+  'TurboEvaluationBlocked',
+  'TurboDispatchAttempted',
   'SystemError',
 ]);
 export type AuditEventType = z.infer<typeof AuditEventTypeSchema>;
