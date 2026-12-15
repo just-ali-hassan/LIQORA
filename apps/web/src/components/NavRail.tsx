@@ -11,7 +11,11 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { useApprovalExecutionEnabled, useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import {
+  useApprovalExecutionEnabled,
+  useJournalAndAlertsEnabled,
+  useTurboExecutionEnabled,
+} from '../lib/feature-flags.js';
 import {
   getScreenBadgeLabel,
   getVisibleScreens,
@@ -38,6 +42,7 @@ export function NavRail() {
     useAppState();
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
   const approvalExecutionEnabled = useApprovalExecutionEnabled();
+  const turboExecutionEnabled = useTurboExecutionEnabled();
 
   if (zenMode) {
     return null;
@@ -109,7 +114,13 @@ export function NavRail() {
 
       <div className="px-1 text-center">
         <span className="tabular-nums text-[10px] font-semibold tracking-wider text-text-muted">
-          {approvalExecutionEnabled ? 'P8' : journalAndAlertsEnabled ? 'P7' : 'P6'}
+          {turboExecutionEnabled
+            ? 'P9'
+            : approvalExecutionEnabled
+              ? 'P8'
+              : journalAndAlertsEnabled
+                ? 'P7'
+                : 'P6'}
         </span>
       </div>
     </nav>

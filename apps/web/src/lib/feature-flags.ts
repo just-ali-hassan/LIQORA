@@ -17,8 +17,17 @@ export function selectApprovalExecutionEnabled(override?: boolean): boolean {
   return override !== undefined ? override : FEATURE_FLAGS.APPROVAL_EXECUTION.enabled;
 }
 
+/**
+ * Pure selector for the Phase 9 Turbo Execution feature flag.
+ * Defaults to `FEATURE_FLAGS.TURBO_EXECUTION.enabled` unless explicitly overridden.
+ */
+export function selectTurboExecutionEnabled(override?: boolean): boolean {
+  return override !== undefined ? override : FEATURE_FLAGS.TURBO_EXECUTION.enabled;
+}
+
 export const FeatureFlagsContext = createContext<boolean | undefined>(undefined);
 export const ApprovalExecutionFlagContext = createContext<boolean | undefined>(undefined);
+export const TurboExecutionFlagContext = createContext<boolean | undefined>(undefined);
 
 /**
  * Centralized hook for checking whether Phase 7 Journal & Alerts UI and APIs are enabled.
@@ -34,4 +43,12 @@ export function useJournalAndAlertsEnabled(): boolean {
 export function useApprovalExecutionEnabled(): boolean {
   const override = useContext(ApprovalExecutionFlagContext);
   return selectApprovalExecutionEnabled(override);
+}
+
+/**
+ * Centralized hook for checking whether Phase 9 Turbo Execution UI and APIs are enabled.
+ */
+export function useTurboExecutionEnabled(): boolean {
+  const override = useContext(TurboExecutionFlagContext);
+  return selectTurboExecutionEnabled(override);
 }

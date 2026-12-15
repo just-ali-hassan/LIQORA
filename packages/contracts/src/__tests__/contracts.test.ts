@@ -170,8 +170,8 @@ describe('@liqora/contracts', () => {
     expect(FEATURE_FLAGS.CUSTOM_STRATEGY_BUILDER.plannedLabel).toBe('Phase 5');
     expect(FEATURE_FLAGS.APPROVAL_EXECUTION.enabled).toBe(true);
     expect(FEATURE_FLAGS.APPROVAL_EXECUTION.plannedLabel).toBe('Phase 8');
-    expect(FEATURE_FLAGS.TURBO_EXECUTION.enabled).toBe(false);
-    expect(FEATURE_FLAGS.TURBO_EXECUTION.plannedLabel).toBe('Planned — Phase 9');
+    expect(FEATURE_FLAGS.TURBO_EXECUTION.enabled).toBe(true);
+    expect(FEATURE_FLAGS.TURBO_EXECUTION.plannedLabel).toBe('Phase 9');
     expect(DEFAULT_SETTINGS.risk_limits.minRiskRewardRatio).toBe(2.0);
   });
 

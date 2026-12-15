@@ -60,8 +60,8 @@ export const FEATURE_FLAGS = {
   },
   TURBO_EXECUTION: {
     phase: 9,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 9',
+    enabled: true,
+    plannedLabel: 'Phase 9',
     description: 'Automated eligible execution under Risk/Tilt/E-Stop bounds',
   },
   MOBILE_VPS_HARDENING: {

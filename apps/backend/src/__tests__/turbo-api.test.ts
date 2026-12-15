@@ -339,7 +339,7 @@ describe('apps/backend Phase 9 Slice 9B Turbo REST, Runner, Reactive Hooks & /ws
     });
 
     try {
-      expect(FEATURE_FLAGS.TURBO_EXECUTION.enabled).toBe(false);
+      expect(FEATURE_FLAGS.TURBO_EXECUTION.enabled).toBe(true);
 
       const statusRes = await handle.app.inject({
         method: 'GET',
@@ -362,7 +362,7 @@ describe('apps/backend Phase 9 Slice 9B Turbo REST, Runner, Reactive Hooks & /ws
       expect(statusBody.data.state.status).toBe('DISARMED');
       expect(statusBody.data.soakGate.eligible).toBe(false);
       expect(statusBody.data.liveTradingEnabled).toBe(false);
-      expect(statusBody.data.turboFeatureFlagEnabled).toBe(false);
+      expect(statusBody.data.turboFeatureFlagEnabled).toBe(true);
 
       // Client-side soak-gate spoofing fields MUST be rejected
       const spoofRes = await handle.app.inject({

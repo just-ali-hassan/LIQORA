@@ -29,6 +29,7 @@ const GLOBAL_TOPICS: readonly WsTopic[] = [
   'mode_state',
   'alerts',
   'execution',
+  'turbo',
 ];
 
 function buildViewTopics(view: WsViewTarget): readonly [WsTopic, WsTopic] {

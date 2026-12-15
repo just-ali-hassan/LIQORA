@@ -10,8 +10,13 @@ import {
   ShieldCheck,
   Unlock,
   X,
+  Zap,
 } from 'lucide-react';
-import { useApprovalExecutionEnabled, useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import {
+  useApprovalExecutionEnabled,
+  useJournalAndAlertsEnabled,
+  useTurboExecutionEnabled,
+} from '../lib/feature-flags.js';
 import {
   formatCompactProvenanceLabel,
   formatMobileFeedLabel,
@@ -35,10 +40,13 @@ export function SafetyStatusBar() {
     setMobileStatusSheetOpen,
     unreadAlertsCount,
     pendingApprovalsCount,
+    turboStatus,
+    openTurboControls,
     setScreen,
   } = useAppState();
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
   const approvalExecutionEnabled = useApprovalExecutionEnabled();
+  const turboExecutionEnabled = useTurboExecutionEnabled();
 
   const mode = systemStatus?.mode ?? 'SIGNAL';
   const liveTradingEnabled = systemStatus?.liveTradingEnabled ?? false;
@@ -173,8 +181,33 @@ export function SafetyStatusBar() {
           )}
         </div>
 
-        {/* Right: Pending Approvals + Active Alerts + Timezone Clock + Emergency Stop */}
+        {/* Right: Turbo Badge + Pending Approvals + Active Alerts + Timezone Clock + Emergency Stop */}
         <div className="flex shrink-0 items-center gap-2.5">
+          {turboExecutionEnabled &&
+            turboStatus &&
+            (turboStatus.state.status === 'ARMED' ||
+              turboStatus.state.status === 'AUTO_DISARMED') && (
+              <button
+                type="button"
+                onClick={openTurboControls}
+                data-testid="status-turbo-badge"
+                title={
+                  turboStatus.state.status === 'ARMED'
+                    ? 'Turbo Execution ARMED on Testnet/Sandbox — click to inspect or disarm'
+                    : `Turbo AUTO-DISARMED (${turboStatus.state.disarmReason ?? 'SAFETY'}) — click to review`
+                }
+                className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-xs font-bold ${
+                  turboStatus.state.status === 'ARMED'
+                    ? 'border-accent bg-accent-strong text-accent-on-fill hover:opacity-90'
+                    : 'warn-striped-badge border-warn hover:opacity-90'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {turboStatus.state.status === 'ARMED' ? 'TURBO ARMED' : `TURBO AUTO-DISARMED`}
+                </span>
+              </button>
+            )}
           {approvalExecutionEnabled && pendingApprovalsCount > 0 && (
             <button
               type="button"
@@ -428,6 +461,24 @@ export function SafetyStatusBar() {
                 <dt className="text-text-secondary">Display Clock</dt>
                 <dd className="tabular-nums mt-1 font-semibold text-text-primary">{clockLabel}</dd>
               </div>
+              {turboExecutionEnabled && turboStatus && (
+                <div className="col-span-2 rounded-md border border-border-subtle bg-bg-elevated p-2.5">
+                  <dt className="text-text-secondary">Turbo Execution</dt>
+                  <dd className="mt-1 flex items-center justify-between gap-2 font-semibold text-text-primary">
+                    <span data-testid="mobile-sheet-turbo-status">{turboStatus.state.status}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileStatusSheetOpen(false);
+                        openTurboControls();
+                      }}
+                      className="rounded border border-border-strong bg-bg-surface px-2 py-0.5 text-[11px] font-semibold text-accent-strong"
+                    >
+                      Open Turbo
+                    </button>
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
         </div>

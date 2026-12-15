@@ -165,7 +165,7 @@ export const SCREENS: readonly ScreenDefinition[] = [
     capabilities: [
       'Hard-locked until Phase 6->8 testnet and security soak gate passes',
       'Single-use 30s Risk Engine tokens bound to canonical payloadHash',
-      'Explicit Emergency Close workflow with 1.5s hold-to-confirm friction',
+      'Explicit Emergency Close workflow and Phase 9 bounded Turbo execution controls',
     ],
     flag: FEATURE_FLAGS.APPROVAL_EXECUTION,
   },
@@ -212,6 +212,11 @@ export const DEFAULT_SCREEN_ID: ScreenId = 'chart';
 export interface ScreenVisibilityOptions {
   readonly journalAndAlertsEnabled?: boolean;
   readonly approvalExecutionEnabled?: boolean;
+  readonly turboExecutionEnabled?: boolean;
+}
+
+export function isTurboTabEnabled(options: ScreenVisibilityOptions = {}): boolean {
+  return options.turboExecutionEnabled ?? true;
 }
 
 export function isJournalAlertsScreen(screenId: ScreenId): boolean {

@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Command, Eye, Keyboard, Moon, ShieldAlert, Sun, X } from 'lucide-react';
-import { useApprovalExecutionEnabled, useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import {
+  useApprovalExecutionEnabled,
+  useJournalAndAlertsEnabled,
+  useTurboExecutionEnabled,
+} from '../lib/feature-flags.js';
 import { formatCompactProvenanceLabel } from '../lib/provenance.js';
 import { getScreenBadgeLabel, getVisibleScreens } from '../lib/screens.js';
 import { TIMEZONE_OPTIONS } from '../lib/timezone.js';
@@ -21,6 +25,7 @@ export function CommandPalette() {
     commandPaletteOpen,
     setCommandPaletteOpen,
     setScreen,
+    openTurboControls,
     watchlist,
     activeSymbol,
     setActiveSymbol,
@@ -43,6 +48,7 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
   const approvalExecutionEnabled = useApprovalExecutionEnabled();
+  const turboExecutionEnabled = useTurboExecutionEnabled();
 
   useEffect(() => {
     if (commandPaletteOpen) {
@@ -103,6 +109,19 @@ export function CommandPalette() {
         },
       };
     });
+    if (approvalExecutionEnabled) {
+      navActions.push({
+        id: 'nav-turbo-execution',
+        group: 'Navigation',
+        label: 'Go to Turbo Execution Controls',
+        keywords: 'turbo auto execution policy soak gate arm disarm phase 9',
+        badge: turboExecutionEnabled ? 'Phase 9' : 'Planned — Phase 9',
+        run: () => {
+          openTurboControls();
+          setCommandPaletteOpen(false);
+        },
+      });
+    }
 
     const tzActions: PaletteAction[] = TIMEZONE_OPTIONS.map((tz) => ({
       id: `tz-${tz.value}`,
@@ -215,10 +234,12 @@ export function CommandPalette() {
     activeTimeframe,
     approvalExecutionEnabled,
     emergencyStopEngaged,
+    openTurboControls,
     overlayVisibility.hideAll,
     setActiveSymbol,
     setActiveTimeframe,
     setCommandPaletteOpen,
+    turboExecutionEnabled,
     setDisarmDialogOpen,
     setScreen,
     setShortcutHelpOpen,

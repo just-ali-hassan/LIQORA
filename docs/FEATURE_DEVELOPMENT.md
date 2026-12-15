@@ -185,7 +185,7 @@ Defined in `packages/contracts/src/feature-flags.ts`, one central registry drive
 | `BACKTEST_REPLAY_PAPER` | Phase 6 | Enabled | Historical simulator, Bar-by-Bar Replay, isolated Paper Trading |
 | `JOURNAL_AND_ALERTS` | Phase 7 | Enabled | Trade Journal, PNG/WebP attachments, AI post-trade review, local + Telegram outbound alerts |
 | `APPROVAL_EXECUTION` | Phase 8 | Enabled | Risk Engine tokens, Approval Queue, `LiveExecutionAdapter`, Testnet/Approval UI, Emergency Close |
-| `TURBO_EXECUTION` | Phase 9 | Disabled (`Planned — Phase 9`) | Automated eligible execution under Risk/Tilt/E-Stop bounds |
+| `TURBO_EXECUTION` | Phase 9 | Enabled | Automated eligible execution under Risk/Tilt/E-Stop bounds |
 | `MOBILE_VPS_HARDENING` | Phase 10 | Disabled (`Planned — Phase 10`) | Extended mobile polish + optional hardened VPS deployment |
 
 ---

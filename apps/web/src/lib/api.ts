@@ -53,6 +53,8 @@ import {
   TelegramStatusResponseSchema,
   TestAlertResponseSchema,
   TranslateStrategyResultSchema,
+  TurboEvaluationRecordSchema,
+  TurboStatusResponseSchema,
   ValidateStrategyResponseSchema,
   WatchlistItemSchema,
   apiSuccessSchema,
@@ -65,6 +67,7 @@ import {
   type AnalysisSnapshotPayload,
   type ApprovalTicket,
   type ApprovalTicketStatus,
+  type ArmTurboRequest,
   type BacktestRunDetail,
   type BacktestRunSummary,
   type BacktestTradeRecord,
@@ -105,6 +108,7 @@ import {
   type PaperOrderStatus,
   type PaperPosition,
   type PaperPositionStatus,
+  type PatchTurboPolicyRequest,
   type PlacePaperOrderRequest,
   type ReplaySessionState,
   type RiskEvaluationVerdict,
@@ -127,10 +131,14 @@ import {
   type Timeframe,
   type TranslateStrategyRequest,
   type TranslateStrategyResult,
+  type TurboEvaluationOutcome,
+  type TurboEvaluationRecord,
+  type TurboStatusResponse,
   type UiSettings,
   type UpdateAlertRuleRequest,
   type UpdateJournalEntryRequest,
   type UpdateStrategyRequest,
+  type UpdateTurboPolicyRequest,
   type ValidateStrategyRequest,
   type ValidateStrategyResponse,
   type WatchlistItem,
@@ -1425,5 +1433,87 @@ export function emergencyCloseExecution(
       reason,
       executionTarget,
     }),
+  });
+}
+
+// ============================================================================
+// Phase 9 — Turbo Execution Controls (`API.md §5.8`)
+// ============================================================================
+
+const TurboEvaluationsListResponseSchema = z.object({
+  items: z.array(TurboEvaluationRecordSchema),
+});
+
+const TurboPolicyUpdateResponseSchema = z.object({
+  status: TurboStatusResponseSchema,
+  disarmedOnEdit: z.boolean(),
+});
+export type UpdateTurboPolicyResponse = z.infer<typeof TurboPolicyUpdateResponseSchema>;
+
+export function fetchTurboStatus(): Promise<TurboStatusResponse> {
+  return requestJson('/api/v1/turbo/status', TurboStatusResponseSchema);
+}
+
+export async function fetchTurboEvaluations(
+  query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly outcome?: TurboEvaluationOutcome;
+    readonly symbol?: string;
+  } = {},
+): Promise<{ readonly items: TurboEvaluationRecord[]; readonly nextCursor: string | null }> {
+  const params = new URLSearchParams();
+  if (query.cursor !== undefined) {
+    params.set('cursor', query.cursor);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query.outcome !== undefined) {
+    params.set('outcome', query.outcome);
+  }
+  if (query.symbol !== undefined && query.symbol.trim().length > 0) {
+    params.set('symbol', query.symbol.trim().toUpperCase());
+  }
+  const qs = params.toString();
+  const res = await requestJsonWithMeta(
+    qs.length > 0 ? `/api/v1/turbo/evaluations?${qs}` : '/api/v1/turbo/evaluations',
+    TurboEvaluationsListResponseSchema,
+  );
+  return {
+    items: res.data.items,
+    nextCursor: res.nextCursor,
+  };
+}
+
+export function updateTurboPolicy(
+  payload: UpdateTurboPolicyRequest,
+): Promise<UpdateTurboPolicyResponse> {
+  return requestJson('/api/v1/turbo/policy', TurboPolicyUpdateResponseSchema, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function patchTurboPolicy(
+  payload: PatchTurboPolicyRequest,
+): Promise<UpdateTurboPolicyResponse> {
+  return requestJson('/api/v1/turbo/policy', TurboPolicyUpdateResponseSchema, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function armTurboMode(payload: ArmTurboRequest): Promise<TurboStatusResponse> {
+  return requestJson('/api/v1/turbo/arm', TurboStatusResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function disarmTurboMode(reason = 'Owner manual disarm'): Promise<TurboStatusResponse> {
+  return requestJson('/api/v1/turbo/disarm', TurboStatusResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
   });
 }

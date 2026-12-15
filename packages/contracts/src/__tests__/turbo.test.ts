@@ -51,10 +51,10 @@ function makeValidPolicy() {
 }
 
 describe('@liqora/contracts Turbo schemas', () => {
-  it('keeps FEATURE_FLAGS.TURBO_EXECUTION.enabled=false during Slice 9A', () => {
+  it('exposes FEATURE_FLAGS.TURBO_EXECUTION.enabled=true for Phase 9', () => {
     expect(FEATURE_FLAGS.TURBO_EXECUTION.phase).toBe(9);
-    expect(FEATURE_FLAGS.TURBO_EXECUTION.enabled).toBe(false);
-    expect(FEATURE_FLAGS.TURBO_EXECUTION.plannedLabel).toBe('Planned — Phase 9');
+    expect(FEATURE_FLAGS.TURBO_EXECUTION.enabled).toBe(true);
+    expect(FEATURE_FLAGS.TURBO_EXECUTION.plannedLabel).toBe('Phase 9');
   });
 
   it('validates all TurboArmingStatus and TurboDisarmReason enum values', () => {

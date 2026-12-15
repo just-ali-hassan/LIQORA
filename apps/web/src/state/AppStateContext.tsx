@@ -50,6 +50,8 @@ import {
   type SystemHealth,
   type SystemStatus,
   type Timeframe,
+  type TurboEvaluationRecord,
+  type TurboStatusResponse,
   type UiSettings,
   type WatchlistItem,
   type WsServerFrame,
@@ -95,8 +97,10 @@ import {
 import {
   ApprovalExecutionFlagContext,
   FeatureFlagsContext,
+  TurboExecutionFlagContext,
   selectApprovalExecutionEnabled,
   selectJournalAndAlertsEnabled,
+  selectTurboExecutionEnabled,
 } from '../lib/feature-flags.js';
 import {
   DEFAULT_SCREEN_ID,
@@ -109,6 +113,7 @@ import { connectLiqoraWs, type WsClientHandle } from '../lib/ws-client.js';
 import { applyThemeToDocument } from '../theme/tokens.js';
 import { useExecutionState, type ExecutionStateSlice } from './useExecutionState.js';
 import { useJournalAlertsState, type JournalAlertsSlice } from './useJournalAlertsState.js';
+import { useTurboState, type TurboStateSlice } from './useTurboState.js';
 
 export interface ToastItem {
   readonly id: string;
@@ -123,9 +128,16 @@ export interface StrategyDisplayInfo {
   readonly isDefault: boolean;
 }
 
-export interface AppStateContextValue extends JournalAlertsSlice, ExecutionStateSlice {
+export type ExecutionWorkspaceTab = 'approval' | 'turbo';
+
+export interface AppStateContextValue
+  extends JournalAlertsSlice, ExecutionStateSlice, TurboStateSlice {
   readonly journalAndAlertsEnabled: boolean;
   readonly approvalExecutionEnabled: boolean;
+  readonly turboExecutionEnabled: boolean;
+  readonly executionSubTab: ExecutionWorkspaceTab;
+  readonly setExecutionSubTab: (tab: ExecutionWorkspaceTab) => void;
+  readonly openTurboControls: () => void;
   readonly isOffline: boolean;
   readonly activeScreen: ScreenId;
   readonly setScreen: (screen: ScreenId) => void;
@@ -366,7 +378,9 @@ export interface AppStateProviderProps {
   readonly disableNetworkBootstrap?: boolean;
   readonly journalAndAlertsEnabled?: boolean;
   readonly approvalExecutionEnabled?: boolean;
+  readonly turboExecutionEnabled?: boolean;
   readonly initialScreen?: ScreenId;
+  readonly initialExecutionSubTab?: ExecutionWorkspaceTab;
   readonly initialSystemStatus?: SystemStatus | null;
   readonly initialSystemHealth?: SystemHealth | null;
   readonly initialMarketProviders?: readonly MarketProviderInfo[];
@@ -389,6 +403,8 @@ export interface AppStateProviderProps {
   readonly initialExecutionOrders?: readonly ExecutionOrder[];
   readonly initialExecutionFills?: readonly ExecutionFill[];
   readonly initialExecutionPositions?: readonly ExecutionPosition[];
+  readonly initialTurboStatus?: TurboStatusResponse | null;
+  readonly initialTurboEvaluations?: readonly TurboEvaluationRecord[];
 }
 
 export function AppStateProvider({
@@ -396,7 +412,9 @@ export function AppStateProvider({
   disableNetworkBootstrap = false,
   journalAndAlertsEnabled: journalAndAlertsOverride,
   approvalExecutionEnabled: approvalExecutionOverride,
+  turboExecutionEnabled: turboExecutionOverride,
   initialScreen,
+  initialExecutionSubTab = 'approval',
   initialSystemStatus = null,
   initialSystemHealth = null,
   initialMarketProviders = [],
@@ -419,9 +437,12 @@ export function AppStateProvider({
   initialExecutionOrders = [],
   initialExecutionFills = [],
   initialExecutionPositions = [],
+  initialTurboStatus = null,
+  initialTurboEvaluations = [],
 }: AppStateProviderProps) {
   const journalAndAlertsEnabled = selectJournalAndAlertsEnabled(journalAndAlertsOverride);
   const approvalExecutionEnabled = selectApprovalExecutionEnabled(approvalExecutionOverride);
+  const turboExecutionEnabled = selectTurboExecutionEnabled(turboExecutionOverride);
 
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine === false : false,
@@ -437,6 +458,8 @@ export function AppStateProvider({
     }
     return DEFAULT_SCREEN_ID;
   });
+  const [executionSubTab, setExecutionSubTab] =
+    useState<ExecutionWorkspaceTab>(initialExecutionSubTab);
 
   const [uiSettings, setUiSettings] = useState<UiSettings>(() => readStoredUiSettings());
   const [zenMode, setZenMode] = useState<boolean>(() =>
@@ -576,6 +599,14 @@ export function AppStateProvider({
     pushToast,
   });
 
+  const turboSlice = useTurboState({
+    enabled: turboExecutionEnabled,
+    disableNetworkBootstrap,
+    initialTurboStatus,
+    initialTurboEvaluations,
+    pushToast,
+  });
+
   // Track browser online / offline state for PWA read-only fallback
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -670,6 +701,11 @@ export function AppStateProvider({
     },
     [journalAndAlertsEnabled],
   );
+
+  const openTurboControls = useCallback(() => {
+    setExecutionSubTab('turbo');
+    setScreen('execution');
+  }, [setScreen]);
 
   const toggleZenMode = useCallback(() => {
     setZenMode((prev) => !prev);
@@ -1173,6 +1209,7 @@ export function AppStateProvider({
     handleModeStateWsDelta,
     handleEStopPreemption,
   } = executionSlice;
+  const { refreshTurboState, handleTurboWsDelta, handleTurboEStopPreemption } = turboSlice;
 
   const refreshBootstrap = useCallback(async () => {
     if (disableNetworkBootstrap) {
@@ -1209,6 +1246,9 @@ export function AppStateProvider({
       if (approvalExecutionEnabled) {
         void refreshExecutionState();
       }
+      if (turboExecutionEnabled) {
+        void refreshTurboState();
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unable to reach local LIQORA backend.';
@@ -1222,6 +1262,8 @@ export function AppStateProvider({
     journalAndAlertsEnabled,
     refreshAlertsState,
     refreshExecutionState,
+    refreshTurboState,
+    turboExecutionEnabled,
   ]);
 
   // Initial REST bootstrap + multiplexed /ws subscription
@@ -1432,6 +1474,11 @@ export function AppStateProvider({
         return;
       }
 
+      if (frame.topic === 'turbo') {
+        handleTurboWsDelta(frame.data);
+        return;
+      }
+
       if (frame.topic.startsWith('market:')) {
         const [, topicSymbol, topicTf] = frame.topic.split(':');
         const current = activeViewRef.current;
@@ -1465,12 +1512,15 @@ export function AppStateProvider({
 
     const excludedTopics: WsServerFrame['kind'] extends never
       ? never
-      : Array<'alerts' | 'execution'> = [];
+      : Array<'alerts' | 'execution' | 'turbo'> = [];
     if (!journalAndAlertsEnabled) {
       excludedTopics.push('alerts');
     }
     if (!approvalExecutionEnabled) {
       excludedTopics.push('execution');
+    }
+    if (!turboExecutionEnabled) {
+      excludedTopics.push('turbo');
     }
 
     const wsClient = connectLiqoraWs({
@@ -1498,10 +1548,12 @@ export function AppStateProvider({
     handleAlertWsDelta,
     handleExecutionWsDelta,
     handleModeStateWsDelta,
+    handleTurboWsDelta,
     journalAndAlertsEnabled,
     loadChartCandles,
     refreshBootstrap,
     refreshDiagnostics,
+    turboExecutionEnabled,
   ]);
 
   useEffect(() => {
@@ -1526,6 +1578,9 @@ export function AppStateProvider({
     } else if (activeScreen === 'execution' && approvalExecutionEnabled) {
       void refreshStrategies();
       void refreshExecutionState();
+      if (turboExecutionEnabled) {
+        void refreshTurboState();
+      }
     }
   }, [
     activeScreen,
@@ -1539,6 +1594,8 @@ export function AppStateProvider({
     refreshPaperState,
     refreshSignals,
     refreshStrategies,
+    refreshTurboState,
+    turboExecutionEnabled,
   ]);
 
   const updateUi = useCallback(
@@ -1574,6 +1631,7 @@ export function AppStateProvider({
         prev ? { ...prev, emergencyStop: { ...prev.emergencyStop, engaged: true } } : prev,
       );
       handleEStopPreemption();
+      handleTurboEStopPreemption();
       pushToast('critical', 'EMERGENCY STOP ACTIVE — new orders blocked');
       return;
     }
@@ -1593,12 +1651,13 @@ export function AppStateProvider({
           : prev,
       );
       handleEStopPreemption();
+      handleTurboEStopPreemption();
       pushToast('critical', 'EMERGENCY STOP ACTIVE — new orders blocked');
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Emergency Stop request failed.';
       pushToast('critical', msg);
     }
-  }, [disableNetworkBootstrap, handleEStopPreemption, pushToast]);
+  }, [disableNetworkBootstrap, handleEStopPreemption, handleTurboEStopPreemption, pushToast]);
 
   const submitDisarm = useCallback(
     async (confirmationPhrase: string, reason: string) => {
@@ -1790,9 +1849,14 @@ export function AppStateProvider({
     () => ({
       journalAndAlertsEnabled,
       approvalExecutionEnabled,
+      turboExecutionEnabled,
+      executionSubTab,
+      setExecutionSubTab,
+      openTurboControls,
       isOffline,
       ...journalAlertsSlice,
       ...executionSlice,
+      ...turboSlice,
       activeScreen,
       setScreen,
       uiSettings,
@@ -1962,16 +2026,22 @@ export function AppStateProvider({
       zenMode,
       journalAndAlertsEnabled,
       approvalExecutionEnabled,
+      turboExecutionEnabled,
+      executionSubTab,
+      openTurboControls,
       isOffline,
       journalAlertsSlice,
       executionSlice,
+      turboSlice,
     ],
   );
 
   return (
     <FeatureFlagsContext.Provider value={journalAndAlertsEnabled}>
       <ApprovalExecutionFlagContext.Provider value={approvalExecutionEnabled}>
-        <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+        <TurboExecutionFlagContext.Provider value={turboExecutionEnabled}>
+          <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+        </TurboExecutionFlagContext.Provider>
       </ApprovalExecutionFlagContext.Provider>
     </FeatureFlagsContext.Provider>
   );
