@@ -2,7 +2,7 @@
 
 **Document Version:** 1.0  
 **Status:** Approved Baseline (Pre-Implementation)  
-**Related Specs:** [PRD.md](./PRD.md) | [ARCHITECTURE.md](./ARCHITECTURE.md) | [DESIGN.md](./DESIGN.md) | [DATABASE.md](./DATABASE.md) | [API.md](./API.md)
+**Related Specs:** [PRD.md](./PRD.md) | [ARCHITECTURE.md](./ARCHITECTURE.md) | [DESIGN.md](./DESIGN.md) | [DATABASE.md](./DATABASE.md) | [API.md](./API.md) | [VPS_DEPLOYMENT_AND_RECOVERY.md](./VPS_DEPLOYMENT_AND_RECOVERY.md)
 
 ---
 
@@ -45,7 +45,7 @@
 ### 3.2 Credential Policy & Hashing
 - **Passphrase / PIN Standard:** Minimum `8`-character passphrase for general LAN mode (a `6+` digit PIN is permitted strictly when access is exclusively gated behind Tailscale WireGuard).
 - **Key Derivation:** Hashed with **Argon2id** (primary; or Node.js `crypto.scrypt` with random 16-byte salt if native bindings are unavailable), verified strictly in constant time via `crypto.timingSafeEqual`.
-- **No Plaintext Storage:** Only the PHC-formatted hash is stored in local backend configuration; never logged or exposed via API.
+- **No Plaintext Storage:** Only the PHC-formatted hash is stored in local backend configuration; never logged or exposed via API. Provision hashes strictly via hidden stdin (`pnpm ops:hash-password` or `pnpm setup:pin`) so credentials never enter shell history.
 
 ### 3.3 Revocable Opaque Server-Side Sessions (No Stateless JWTs)
 - **Token Generation:** `256`-bit cryptographically random opaque token (`crypto.randomBytes(32).toString('base64url')`).
@@ -87,6 +87,8 @@ sequenceDiagram
 - **Default Loopback Binding:** Fastify binds strictly to `127.0.0.1:${LIQORA_PORT:-8787}`—unreachable from any external network device.
 - **Recommended Mobile Remote / LAN Path (`tailscale serve`):**
   - Terminate TLS cleanly using **Tailscale Serve** (`tailscale serve https / http://127.0.0.1:8787`), providing automatic valid HTTPS certificates, WireGuard device-level authentication, and zero open LAN firewall ports.
+- **Optional Hardened VPS Path (`deploy/`):**
+  - Publish container port strictly to `127.0.0.1:8787` (`deploy/docker-compose.yml`), terminate TLS via Caddy (`deploy/Caddyfile`) or Nginx (`deploy/nginx.conf`), enforce non-root container execution + `read_only` rootfs + `cap_drop: ALL`, and follow [VPS_DEPLOYMENT_AND_RECOVERY.md](./VPS_DEPLOYMENT_AND_RECOVERY.md).
 - **Fail-Closed Non-Loopback & Remote/LAN Startup Guard:** Backend refuses to boot unless a valid `LIQORA_PIN_HASH` is configured **AND** TLS termination (`TRUST_PROXY_TLS=true`) is enabled **OR** dev-only `ALLOW_INSECURE_LAN_HTTP=true` is explicitly set whenever:
   1. `LIQORA_HOST` is set to a non-loopback address (`0.0.0.0` or LAN IP), **OR**
   2. `LAN_MODE_ENABLED=true` (e.g., Tailscale Serve or VPS reverse proxy over `127.0.0.1`).

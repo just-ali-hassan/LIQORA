@@ -30,7 +30,10 @@
     "db:generate": "pnpm --filter @liqora/storage db:generate",
     "db:migrate": "pnpm --filter @liqora/storage db:migrate",
     "doctor": "node scripts/doctor.mjs",
-    "dev:reset-db": "node scripts/dev-reset-db.mjs"
+    "dev:reset-db": "node scripts/dev-reset-db.mjs",
+    "ops:backup": "node scripts/ops-backup.mjs",
+    "ops:verify-backup": "node scripts/ops-verify-backup.mjs",
+    "ops:hash-password": "node scripts/ops-hash-password.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

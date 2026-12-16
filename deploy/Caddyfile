@@ -1,0 +1,30 @@
+# LIQORA TLS Reverse Proxy Template (Caddy v2)
+# Replace liqora.example.com (or set LIQORA_DOMAIN in Caddy's environment).
+# Assumes LIQORA container publishes strictly to 127.0.0.1:8787 and sets:
+#   LAN_MODE_ENABLED=true
+#   TRUST_PROXY_TLS=true
+#   ALLOWED_HOSTS=localhost:8787,127.0.0.1:8787,liqora.example.com
+#   PUBLIC_ORIGIN=https://liqora.example.com
+
+{$LIQORA_DOMAIN:liqora.example.com} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	request_body {
+		max_size 11MB
+	}
+
+	reverse_proxy 127.0.0.1:8787 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Proto {http.request.scheme}
+		header_up X-Forwarded-For {http.request.remote.host}
+		flush_interval -1
+	}
+}

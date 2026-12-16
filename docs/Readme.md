@@ -67,6 +67,7 @@
 | [./FEATURE_DEVELOPMENT.md](./FEATURE_DEVELOPMENT.md) | Zero-lookahead `onCandleClosed`, `smc-ict-baseline v1` parameters, 6-rule setup grading, Rule AST DSL, conservative backtesting, DoD |
 | [./PROJECT_IMPLEMENTATION.md](./PROJECT_IMPLEMENTATION.md) | Node 22 LTS baseline, monorepo scripts, `pnpm verify`, Phase 1 Slices `1A–1D`, 10-phase exit gates, Phase `6→8` & `8→9` soak gates |
 | [./SETUP.md](./SETUP.md) | Windows PowerShell & macOS/Linux first-run setup, `pnpm doctor`, `pnpm setup:pin`, `.env.example`, Tailscale Serve, Ollama, NTP |
+| [./VPS_DEPLOYMENT_AND_RECOVERY.md](./VPS_DEPLOYMENT_AND_RECOVERY.md) | Optional hardened VPS Docker deployment, TLS reverse-proxy templates, `ops:backup` / `ops:verify-backup` / `ops:hash-password`, restore drill, and incident runbooks |
 | [./TESTING_AND_QA.md](./TESTING_AND_QA.md) | Zero-network CI isolation, coverage gates (`>= 90%`), 12 safety/chaos invariants `(a)–(l)`, `fast-check`, `@axe-core/playwright`, Manual UAT |
 | [./DEBUGGING.md](./DEBUGGING.md) | Pino redaction + rotation, `X-Request-Id`/`correlationId`, `/system/health`, read-only CLI tools, 8 incident runbooks, 5-step triage |
 

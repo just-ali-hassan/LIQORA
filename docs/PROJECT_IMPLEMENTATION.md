@@ -58,9 +58,12 @@ LIQORA/
 │   ├── risk-engine/               # Independent pure Risk Engine + 30s HMAC approval tokens
 │   ├── execution/                 # Physically isolated execution/paper & execution/live
 │   └── storage/                   # Drizzle ORM, SQLite pragmas, isolated repos, audit hash chain
-├── scripts/                       # doctor, dist-secret-scan, setup-pin, dev-reset-db
+├── scripts/                       # doctor, scan-secrets, ops-backup, ops-verify-backup, ops-hash-password, dev-reset-db
+├── deploy/                        # Hardened docker-compose.yml, Caddyfile, nginx.conf, systemd backup timer
+├── Dockerfile                     # Multi-stage Node 22 LTS non-root runtime image
+├── .dockerignore
 ├── tests/                         # Cross-package integration & Playwright E2E suites
-└── docs/                          # 14 architecture & engineering docs
+└── docs/                          # Engineering, security & VPS deployment specs
 ```
 
 ### 3.2 Root Script Matrix
@@ -80,6 +83,9 @@ LIQORA/
 | `pnpm db:generate` | Generates Drizzle Kit versioned SQL migrations |
 | `pnpm db:migrate` | Runs pre-migration online backup + applies SQLite migrations |
 | `pnpm doctor` | Checks Node 22, pnpm, native SQLite load, `LIQORA_DATA_DIR`, `.env.local`, port `8787` |
+| `pnpm ops:backup` | Creates a verified hot online SQLite + attachment manifest backup via `BackupIntegrityManager` |
+| `pnpm ops:verify-backup` | Verifies backup SHA-256 checksum, `PRAGMA integrity_check`, audit hash chain, and restore preflight |
+| `pnpm ops:hash-password` | Generates a salted scrypt PHC hash for `LIQORA_PIN_HASH` via hidden stdin |
 
 ### 3.3 Single Root Quality Gate (`pnpm verify`)
 Executes strictly in order—failing fast on any error:

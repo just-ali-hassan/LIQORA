@@ -1,0 +1,14 @@
+[Unit]
+Description=LIQORA Verified Online SQLite Backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/liqora
+ExecStart=/usr/bin/docker compose -f /opt/liqora/deploy/docker-compose.yml exec -T liqora node /app/scripts/ops-backup.mjs --kind daily --json
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

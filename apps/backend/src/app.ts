@@ -35,6 +35,7 @@ import {
 } from './config.js';
 import { createBackendLogger } from './logger.js';
 import { buildErrorEnvelope, registerSecurityHooks } from './plugins/security.js';
+import { resolveDefaultWebDistDir, tryServeStaticWeb } from './plugins/static-web.js';
 import { registerAlertRoutes } from './routes/alerts.js';
 import { registerAnalysisRoutes } from './routes/analysis.js';
 import { registerAuditRoutes } from './routes/audit.js';
@@ -113,6 +114,7 @@ export interface CreateBackendAppOptions {
   alertDispatcherOptions?: CreateBackendAlertDispatcherOptions;
   executionOptions?: ExecutionServiceOptions;
   turboOptions?: TurboServiceOptions;
+  webDistDir?: string | false;
 }
 
 export interface BackendAppHandle {
@@ -527,7 +529,13 @@ export async function createBackendApp(
       .send(buildErrorEnvelope('STORAGE_CRITICAL', 'Internal server error.', reqId));
   });
 
+  const resolvedWebDistDir =
+    options.webDistDir === false ? undefined : (options.webDistDir ?? resolveDefaultWebDistDir());
+
   app.setNotFoundHandler((request, reply) => {
+    if (tryServeStaticWeb(resolvedWebDistDir, request, reply)) {
+      return reply;
+    }
     return reply
       .code(404)
       .send(buildErrorEnvelope('NOT_FOUND', 'Route not found.', String(request.id)));

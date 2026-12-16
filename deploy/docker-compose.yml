@@ -1,0 +1,47 @@
+services:
+  liqora:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: liqora:local
+    container_name: liqora
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    user: '1000:1000'
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    ports:
+      - '127.0.0.1:${LIQORA_PORT:-8787}:8787'
+    volumes:
+      - liqora_data:/data
+    environment:
+      NODE_ENV: production
+      LIVE_TRADING_ENABLED: 'false'
+      LIQORA_HOST: '0.0.0.0'
+      LIQORA_PORT: '8787'
+      LIQORA_DATA_DIR: /data
+      LIQORA_WEB_DIST_DIR: /app/apps/web/dist
+      LAN_MODE_ENABLED: 'true'
+      TRUST_PROXY_TLS: 'true'
+      ALLOW_INSECURE_LAN_HTTP: 'false'
+      LIQORA_PIN_HASH: '${LIQORA_PIN_HASH:?LIQORA_PIN_HASH must be set in .env before starting}'
+      ALLOWED_HOSTS: '${ALLOWED_HOSTS:-localhost:8787,127.0.0.1:8787}'
+      PUBLIC_ORIGIN: '${PUBLIC_ORIGIN:?PUBLIC_ORIGIN must be set in .env (e.g. https://liqora.example.com)}'
+      MOCK_SCENARIO: '${MOCK_SCENARIO:-normal}'
+      BINANCE_PUBLIC_ENABLED: '${BINANCE_PUBLIC_ENABLED:-false}'
+      BINANCE_TESTNET_ENABLED: '${BINANCE_TESTNET_ENABLED:-false}'
+      GEMINI_API_KEY: '${GEMINI_API_KEY:-}'
+      GEMINI_MODEL: '${GEMINI_MODEL:-gemini-2.5-flash}'
+      OLLAMA_BASE_URL: '${OLLAMA_BASE_URL:-http://127.0.0.1:11434}'
+      OLLAMA_MODEL: '${OLLAMA_MODEL:-qwen2.5:7b}'
+      TELEGRAM_BOT_TOKEN: '${TELEGRAM_BOT_TOKEN:-}'
+      TELEGRAM_CHAT_ID: '${TELEGRAM_CHAT_ID:-}'
+
+volumes:
+  liqora_data:
