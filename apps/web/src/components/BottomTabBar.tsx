@@ -1,5 +1,9 @@
 import { MoreHorizontal, X } from 'lucide-react';
-import { useApprovalExecutionEnabled, useJournalAndAlertsEnabled } from '../lib/feature-flags.js';
+import {
+  useApprovalExecutionEnabled,
+  useJournalAndAlertsEnabled,
+  useMobileVpsHardeningEnabled,
+} from '../lib/feature-flags.js';
 import {
   SCREEN_MAP,
   getScreenBadgeLabel,
@@ -13,7 +17,12 @@ export function BottomTabBar() {
   const { activeScreen, setScreen, zenMode, moreSheetOpen, setMoreSheetOpen } = useAppState();
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
   const approvalExecutionEnabled = useApprovalExecutionEnabled();
-  const flagOptions = { journalAndAlertsEnabled, approvalExecutionEnabled };
+  const mobileVpsHardeningEnabled = useMobileVpsHardeningEnabled();
+  const flagOptions = {
+    journalAndAlertsEnabled,
+    approvalExecutionEnabled,
+    mobileVpsHardeningEnabled,
+  };
 
   if (zenMode) {
     return null;

@@ -106,6 +106,7 @@ export function BacktestingScreen({
     setScreen,
     pushToast,
     resolveStrategyDisplay,
+    isOffline,
   } = useAppState();
 
   const [modeTab, setModeTab] = useState<'backtest' | 'replay'>('backtest');
@@ -871,7 +872,7 @@ export function BacktestingScreen({
                   onClick={() => {
                     void handleRunBacktest();
                   }}
-                  disabled={isRunningBacktest}
+                  disabled={isRunningBacktest || isOffline}
                   data-testid="run-backtest-btn"
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-on-fill hover:opacity-90 disabled:opacity-60"
                 >
@@ -884,7 +885,7 @@ export function BacktestingScreen({
                   onClick={() => {
                     void handleStartReplay();
                   }}
-                  disabled={replayBusy}
+                  disabled={replayBusy || isOffline}
                   data-testid="replay-start-btn"
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-on-fill hover:opacity-90 disabled:opacity-60"
                 >

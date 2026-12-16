@@ -9,6 +9,7 @@ import {
   AnalysisSnapshotPayloadSchema,
   ApiErrorResponseSchema,
   ApprovalTicketSchema,
+  AuthSessionResponseSchema,
   BacktestRunDetailSchema,
   BacktestRunsListResponseSchema,
   BacktestTradesListResponseSchema,
@@ -48,11 +49,14 @@ import {
   StrategyDetailResponseSchema,
   StrategySummarySchema,
   StrategyVersionRecordSchema,
+  SystemBackupsListResponseSchema,
   SystemHealthSchema,
+  SystemIntegrityResponseSchema,
   SystemStatusSchema,
   TelegramStatusResponseSchema,
   TestAlertResponseSchema,
   TranslateStrategyResultSchema,
+  TriggerBackupResponseSchema,
   TurboEvaluationRecordSchema,
   TurboStatusResponseSchema,
   ValidateStrategyResponseSchema,
@@ -68,6 +72,7 @@ import {
   type ApprovalTicket,
   type ApprovalTicketStatus,
   type ArmTurboRequest,
+  type AuthSessionResponse,
   type BacktestRunDetail,
   type BacktestRunSummary,
   type BacktestTradeRecord,
@@ -123,7 +128,9 @@ import {
   type StrategyDetailResponse,
   type StrategySummary,
   type StrategyVersionRecord,
+  type SystemBackupsListResponse,
   type SystemHealth,
+  type SystemIntegrityResponse,
   type SystemStatus,
   type TelegramStatusResponse,
   type TestAlertRequest,
@@ -131,6 +138,8 @@ import {
   type Timeframe,
   type TranslateStrategyRequest,
   type TranslateStrategyResult,
+  type TriggerBackupRequest,
+  type TriggerBackupResponse,
   type TurboEvaluationOutcome,
   type TurboEvaluationRecord,
   type TurboStatusResponse,
@@ -183,6 +192,7 @@ async function requestJsonWithMeta<TData>(
     response = await fetch(path, {
       ...init,
       cache: 'no-store',
+      credentials: 'same-origin',
       headers,
     });
   } catch (err) {
@@ -1515,5 +1525,68 @@ export function disarmTurboMode(reason = 'Owner manual disarm'): Promise<TurboSt
   return requestJson('/api/v1/turbo/disarm', TurboStatusResponseSchema, {
     method: 'POST',
     body: JSON.stringify({ reason }),
+  });
+}
+
+// ============================================================================
+// Phase 10 — System Ops, Backup/Integrity & Remote Owner Auth (`API.md §5.1`)
+// ============================================================================
+
+const AuthPinResponseSchema = z.object({
+  authenticated: z.boolean(),
+  sessionId: z.string().min(1),
+  expiresUtcMs: z.number().int().nonnegative(),
+});
+export type AuthPinResponse = z.infer<typeof AuthPinResponseSchema>;
+
+const AuthLogoutResponseSchema = z.object({
+  revoked: z.boolean(),
+});
+export type AuthLogoutResponse = z.infer<typeof AuthLogoutResponseSchema>;
+
+const AuthRevokeAllResponseSchema = z.object({
+  revokedCount: z.number().int().nonnegative(),
+});
+export type AuthRevokeAllResponse = z.infer<typeof AuthRevokeAllResponseSchema>;
+
+export function fetchSystemIntegrity(): Promise<SystemIntegrityResponse> {
+  return requestJson('/api/v1/system/integrity', SystemIntegrityResponseSchema);
+}
+
+export function fetchSystemBackups(): Promise<SystemBackupsListResponse> {
+  return requestJson('/api/v1/system/backups', SystemBackupsListResponseSchema);
+}
+
+export function triggerSystemBackup(
+  payload: TriggerBackupRequest = { kind: 'manual' },
+): Promise<TriggerBackupResponse> {
+  return requestJson('/api/v1/system/backups', TriggerBackupResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchAuthSession(): Promise<AuthSessionResponse> {
+  return requestJson('/api/v1/auth/session', AuthSessionResponseSchema);
+}
+
+export function authenticateOwnerPin(passphraseOrPin: string): Promise<AuthPinResponse> {
+  return requestJson('/api/v1/auth/pin', AuthPinResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify({ passphrase: passphraseOrPin }),
+  });
+}
+
+export function logoutOwnerSession(): Promise<AuthLogoutResponse> {
+  return requestJson('/api/v1/auth/logout', AuthLogoutResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function revokeAllOwnerSessions(): Promise<AuthRevokeAllResponse> {
+  return requestJson('/api/v1/auth/revoke-all', AuthRevokeAllResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify({}),
   });
 }

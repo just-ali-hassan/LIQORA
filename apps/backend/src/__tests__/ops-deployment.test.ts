@@ -35,8 +35,9 @@ afterAll(() => {
 });
 
 describe('Phase 10B: VPS Deployment Artifacts, Ops CLIs & Static Invariants', () => {
-  it('keeps FEATURE_FLAGS.MOBILE_VPS_HARDENING disabled in Slice 10B', () => {
-    expect(FEATURE_FLAGS.MOBILE_VPS_HARDENING.enabled).toBe(false);
+  it('enables FEATURE_FLAGS.MOBILE_VPS_HARDENING for Phase 10', () => {
+    expect(FEATURE_FLAGS.MOBILE_VPS_HARDENING.enabled).toBe(true);
+    expect(FEATURE_FLAGS.MOBILE_VPS_HARDENING.plannedLabel).toBe('Phase 10');
   });
 
   it(

@@ -405,7 +405,7 @@ export function SafetyStatusBar() {
           <button
             type="button"
             onClick={() => setDisarmDialogOpen(true)}
-            className="rounded-sm border border-danger-on-fill/50 bg-danger px-2.5 py-0.5 text-xs font-semibold text-danger-on-fill hover:opacity-90"
+            className="min-h-[44px] rounded-sm border border-danger-on-fill/50 bg-danger px-2.5 py-1 text-xs font-semibold text-danger-on-fill hover:opacity-90 md:min-h-[28px] md:py-0.5"
           >
             Disarm Emergency Stop
           </button>
@@ -472,7 +472,7 @@ export function SafetyStatusBar() {
                         setMobileStatusSheetOpen(false);
                         openTurboControls();
                       }}
-                      className="rounded border border-border-strong bg-bg-surface px-2 py-0.5 text-[11px] font-semibold text-accent-strong"
+                      className="inline-flex min-h-[44px] items-center rounded border border-border-strong bg-bg-surface px-3 py-1 text-[11px] font-semibold text-accent-strong"
                     >
                       Open Turbo
                     </button>

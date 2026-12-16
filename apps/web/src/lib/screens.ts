@@ -175,15 +175,16 @@ export const SCREENS: readonly ScreenDefinition[] = [
     mobileLabel: 'Settings',
     phase: 1,
     activeInPhase1: true,
-    plannedBadge: 'Phase 1 Partial',
+    plannedBadge: FEATURE_FLAGS.MOBILE_VPS_HARDENING.plannedLabel,
     summary:
-      'Appearance themes, color-blind candle palette, display timezone, workspace defaults, and open-source licenses.',
+      'Appearance themes, color-blind candle palette, display timezone, system ops backup & integrity, remote owner session controls, and open-source licenses.',
     capabilities: [
       'Dark / Light theme & Color-Blind safe candle palette',
       'Display timezone selector (America/New_York, Asia/Karachi, UTC)',
+      'SQLite WAL & audit hash-chain integrity, verified hot backups, and remote session management',
       'TradingView Lightweight Charts (Apache 2.0) attribution',
     ],
-    flag: null,
+    flag: FEATURE_FLAGS.MOBILE_VPS_HARDENING,
   },
 ];
 
@@ -213,6 +214,7 @@ export interface ScreenVisibilityOptions {
   readonly journalAndAlertsEnabled?: boolean;
   readonly approvalExecutionEnabled?: boolean;
   readonly turboExecutionEnabled?: boolean;
+  readonly mobileVpsHardeningEnabled?: boolean;
 }
 
 export function isTurboTabEnabled(options: ScreenVisibilityOptions = {}): boolean {
@@ -253,6 +255,10 @@ export function getScreenBadgeLabel(
   }
   if (screen.id === 'execution') {
     return approvalExecutionEnabled ? 'Phase 8' : 'Planned — Phase 8';
+  }
+  if (screen.id === 'settings') {
+    const mobileVpsHardeningEnabled = options.mobileVpsHardeningEnabled ?? true;
+    return mobileVpsHardeningEnabled ? 'Phase 10' : 'Phase 1 Partial';
   }
   return screen.plannedBadge;
 }

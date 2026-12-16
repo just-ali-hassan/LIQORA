@@ -66,8 +66,8 @@ export const FEATURE_FLAGS = {
   },
   MOBILE_VPS_HARDENING: {
     phase: 10,
-    enabled: false,
-    plannedLabel: 'Planned — Phase 10',
+    enabled: true,
+    plannedLabel: 'Phase 10',
     description: 'Extended mobile polish + optional hardened VPS deployment',
   },
 } as const satisfies Record<string, FeatureFlagDescriptor>;

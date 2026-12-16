@@ -120,6 +120,7 @@ export function ExecutionControlsScreen() {
     executionSubTab,
     setExecutionSubTab,
     turboStatus,
+    isOffline,
   } = useAppState();
   const turboExecutionEnabled = useTurboExecutionEnabled();
 
@@ -721,9 +722,9 @@ export function ExecutionControlsScreen() {
                     <div className="flex items-end">
                       <button
                         type="submit"
-                        disabled={closeAllBusy}
+                        disabled={closeAllBusy || isOffline}
                         data-testid="execution-close-all-submit"
-                        className="min-h-[40px] w-full rounded-[8px] bg-danger px-3 py-2 text-xs font-bold text-danger-on-fill hover:opacity-90 disabled:opacity-50"
+                        className="min-h-[44px] w-full rounded-[8px] bg-danger px-3 py-2 text-xs font-bold text-danger-on-fill hover:opacity-90 disabled:opacity-50"
                       >
                         {closeAllBusy ? 'Closing…' : 'Execute CLOSE_ALL'}
                       </button>
@@ -1181,7 +1182,8 @@ export function ExecutionControlsScreen() {
                       createBusy ||
                       Boolean(executionLockedReason) ||
                       emergencyStopEngaged ||
-                      unknownOrderLockActive
+                      unknownOrderLockActive ||
+                      isOffline
                     }
                     data-testid="execution-create-ticket-btn"
                     className="min-h-[44px] rounded-[8px] bg-accent-strong px-3 py-2 text-xs font-semibold text-accent-on-fill hover:opacity-90 disabled:opacity-50"
@@ -1417,7 +1419,7 @@ export function ExecutionControlsScreen() {
                                     onClick={() => {
                                       void handleRejectTicket(ticket.id);
                                     }}
-                                    disabled={isBusy}
+                                    disabled={isBusy || isOffline}
                                     data-testid={`approval-reject-btn-${ticket.id}`}
                                     className="min-h-[44px] shrink-0 rounded-[8px] border border-border-strong bg-bg-surface px-3 py-2 text-xs font-semibold text-bear-text hover:bg-bg-overlay disabled:opacity-50"
                                   >
@@ -1432,7 +1434,10 @@ export function ExecutionControlsScreen() {
                                     setConfirmTicket(ticket);
                                   }}
                                   disabled={
-                                    isBusy || emergencyStopEngaged || unknownOrderLockActive
+                                    isBusy ||
+                                    emergencyStopEngaged ||
+                                    unknownOrderLockActive ||
+                                    isOffline
                                   }
                                   data-testid={`approval-review-btn-${ticket.id}`}
                                   className="min-h-[44px] shrink-0 rounded-[8px] bg-accent-strong px-4 py-2 text-xs font-semibold text-accent-on-fill hover:opacity-90 disabled:opacity-50"
@@ -1547,9 +1552,9 @@ export function ExecutionControlsScreen() {
                                       onClick={() => {
                                         void handleCancelOrder(order.id);
                                       }}
-                                      disabled={isBusy}
+                                      disabled={isBusy || isOffline}
                                       data-testid={`cancel-execution-order-${order.id}`}
-                                      className="min-h-[38px] rounded-[6px] border border-border-strong bg-bg-surface px-2.5 py-1 text-[11px] font-semibold text-bear-text hover:bg-bg-overlay disabled:opacity-50"
+                                      className="min-h-[44px] rounded-[6px] border border-border-strong bg-bg-surface px-2.5 py-1 text-[11px] font-semibold text-bear-text hover:bg-bg-overlay disabled:opacity-50 md:min-h-[38px]"
                                     >
                                       Cancel Order
                                     </button>
@@ -1560,9 +1565,9 @@ export function ExecutionControlsScreen() {
                                       onClick={() => {
                                         void handleReconcileOrder(order.id);
                                       }}
-                                      disabled={isBusy}
+                                      disabled={isBusy || isOffline}
                                       data-testid={`reconcile-execution-order-${order.id}`}
-                                      className="min-h-[38px] rounded-[6px] bg-accent-strong px-2.5 py-1 text-[11px] font-semibold text-accent-on-fill hover:opacity-90 disabled:opacity-50"
+                                      className="min-h-[44px] rounded-[6px] bg-accent-strong px-2.5 py-1 text-[11px] font-semibold text-accent-on-fill hover:opacity-90 disabled:opacity-50 md:min-h-[38px]"
                                     >
                                       Reconcile Order
                                     </button>

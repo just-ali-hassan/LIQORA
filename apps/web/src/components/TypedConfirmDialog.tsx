@@ -63,7 +63,7 @@ export function TypedConfirmDialog() {
           <button
             type="button"
             onClick={() => setDisarmDialogOpen(false)}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-sm text-text-secondary hover:bg-bg-overlay hover:text-text-primary"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm text-text-secondary hover:bg-bg-overlay hover:text-text-primary"
             aria-label="Close disarm dialog"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -131,7 +131,7 @@ export function TypedConfirmDialog() {
               ref={cancelButtonRef}
               type="button"
               onClick={() => setDisarmDialogOpen(false)}
-              className="min-h-[40px] rounded-[6px] border border-border-strong bg-bg-elevated px-4 py-2 text-sm font-medium text-text-primary hover:bg-bg-overlay"
+              className="min-h-[44px] rounded-[6px] border border-border-strong bg-bg-elevated px-4 py-2 text-sm font-medium text-text-primary hover:bg-bg-overlay"
               data-testid="disarm-cancel-btn"
             >
               Keep E-Stop Engaged
@@ -139,7 +139,7 @@ export function TypedConfirmDialog() {
             <button
               type="submit"
               disabled={submitting}
-              className="min-h-[40px] rounded-[6px] bg-danger px-4 py-2 text-sm font-semibold text-danger-on-fill hover:opacity-90 disabled:opacity-60"
+              className="min-h-[44px] rounded-[6px] bg-danger px-4 py-2 text-sm font-semibold text-danger-on-fill hover:opacity-90 disabled:opacity-60"
               data-testid="disarm-submit-btn"
             >
               {submitting ? 'Disarming…' : 'Confirm Disarm'}

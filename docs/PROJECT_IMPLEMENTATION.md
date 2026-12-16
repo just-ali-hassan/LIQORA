@@ -1,7 +1,7 @@
 # LIQORA — Project Implementation Plan & Delivery Playbook
 
 **Document Version:** 1.0  
-**Status:** Approved Baseline (Pre-Implementation)  
+**Status:** Phase 10 Implementation Complete — Ready for Final Release Exit Gate  
 **Related Specs:** [PRD.md](./PRD.md) | [ARCHITECTURE.md](./ARCHITECTURE.md) | [DESIGN.md](./DESIGN.md) | [DATABASE.md](./DATABASE.md) | [API.md](./API.md) | [AUTHENTICATION_AND_SECURITY.md](./AUTHENTICATION_AND_SECURITY.md) | [INTEGRATIONS.md](./INTEGRATIONS.md) | [MCP_CONNECTION.md](./MCP_CONNECTION.md) | [FEATURE_DEVELOPMENT.md](./FEATURE_DEVELOPMENT.md)
 
 ---
@@ -149,7 +149,7 @@ Executes strictly in order—failing fast on any error:
 | **Phase 7**<br>`v0.7.0-phase-7` | Trade Journal, disk PNG/WebP attachments, AI post-trade review, local + Telegram outbound alerts, optional read-only `stdio` MCP | Attachment magic-byte/ULID tests, Telegram payload scrubber & cooldown tests, MCP `readonly` tests | Screenshot uploads & renders via `nosniff`; Telegram receives scrubbed setup alert without balances |
 | **Phase 8**<br>`v0.8.0-phase-8` | Risk Engine 30s hash-bound tokens, DPAPI live keys, Approval Mode UI, `LiveExecutionAdapter` (Testnet → bounded live), E-Stop verify | **Phase 6→8 Soak Gate** + `Idempotency-Key` conflict tests + `UNKNOWN` reconciliation + permission preflight | Approval preview → Approve → write-ahead audit → order; 1-tap E-Stop blocks entries & prompts clearly on open positions |
 | **Phase 9**<br>`v0.9.0-phase-9` | Turbo Mode automated execution strictly inside Risk/Tilt/E-Stop bounds | **Phase 8→9 Soak Gate** (`>= 2w` & `>= 20` Approval trades) + Turbo guard & E-Stop interruption tests | Requires typed `"TURBO"` + testing checklist; Tilt & E-Stop halt Turbo immediately |
-| **Phase 10**<br>`v1.0.0-phase-10` | Mobile PWA ergonomic polish + optional hardened VPS deployment guide | Full regression `pnpm verify` + mobile Lighthouse/PWA audit + Tailscale/VPS security audit | Clean mobile standalone PWA install + documented optional remote VPS guide |
+| **Phase 10**<br>`v1.0.0-phase-10` | Mobile PWA ergonomic polish, offline read-only UX, remote owner auth UI, System Ops backup/integrity panel, hardened Docker/TLS VPS deployment (`Slices 10A–10C`) | Full regression `pnpm verify` + `pnpm build` + Playwright Desktop/Mobile (`390×844`) + `@axe-core/playwright` WCAG 2.2 AA across Dark/Light/Color-Blind + VPS security & backup CLI tests | Clean mobile standalone PWA install, `INTACT` DB WAL & audit chain badge, verified hot backup UI, frictionless localhost vs remote `401` Sign In gate, zero `390×844` overflow & `>= 44px` touch targets |
 
 ---
 

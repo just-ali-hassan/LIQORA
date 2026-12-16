@@ -235,7 +235,7 @@ Rendered outside all scroll containers at `z-index: 100` on every route and view
 | Screen | Phase Availability | Phase 1 Behavior |
 | :--- | :--- | :--- |
 | **Live Chart** | **Phase 1 (Active)** | Full interactive chart, watchlist, TZ/TF controls, placeholder overlays & AI panel |
-| **Settings** | **Phase 1 (Partial)** | Appearance (dark/light, color-blind toggle), default TZ, overlay defaults, About/Licenses (TradingView attribution); active Phase 4 AI Providers & Phase 7 Alert Channels diagnostics; future sections badged `Planned — Phase X` |
+| **Settings** | **Phase 10 (Active)** | Appearance (dark/light, color-blind toggle), default TZ, active Phase 4 AI Providers & Phase 7 Alert Channels diagnostics, Phase 10 System Ops (SQLite WAL & audit hash-chain integrity, verified hot backups, deployment/security posture, remote owner session Sign Out / Revoke All), and TradingView Apache 2.0 attribution |
 | **Overview** | **Phase 2 (Active)** | Live operational dashboard: System & Safety Posture summary, 6-symbol Watchlist Market Snapshot cards (`BINANCE PUBLIC` vs `MOCK DATA`), and Feed Health & Persistence Diagnostics (`candles` cache, last backfill, throttler headroom) |
 | **Signal Details** | **Phase 3/4 (Active)** | Active & recent graded setups (`A+`/`A`/`B`/`Skip`), MTF alignment strip (`1D`/`4h`/`1h`/`15m`), 6-rule auditable checklist, Trade Plan, and Phase 4 AI narrative (`GEMINI`, `OLLAMA LOCAL`, `CACHED`, or `DETERMINISTIC ONLY`) |
 | **Strategy Builder** | **Phase 5 (Active)** | Strategy library (`smc-ict-baseline v1` protected + custom strategies), closed Rule AST editor + dry-run validation, immutable version history, and owner-reviewed NL-to-AST translator |
@@ -399,10 +399,9 @@ flowchart TD
 7. **Paper Trading (`Phase 6`):** Persistent neutral `PAPER / SIMULATED` environment banner (never crimson), `EXEC LOCKED` & provenance badges, virtual equity/PnL/margin KPIs, simulated order ticket (`MARKET`/`LIMIT`/`STOP` + Risk dry-run preview), open positions & working orders blotter (`Close`/`Cancel`), fill history, confirmed account reset dialog, and Paper Tilt status/override.
 8. **Trade Journal (`Phase 7`):** Chronological filterable trade log with paper/backtest/signal linking, PNG/WebP screenshot attachments, planned-vs-actual diff, user tags/notes, offline PWA read-only fallback, and AI post-trade review panel (`DETERMINISTIC ONLY` fallback + mandatory caveat footer).
 9. **Alerts & Notification Rules (`Phase 7`):** Header unread alert indicator, active/acknowledged/dismissed alert feed with `/ws` `alerts` delta updates, alert routing rule creation/toggling/deletion, and scrubbed outbound Telegram status & test dispatch.
-10. **Settings (`Phase 1 Partial`):**
-   - *Phase 1 Active:* Theme (`Dark`/`Light`), Candle Palette (`Default`/`Color-Blind Safe`), Default Display Timezone (`NY`/`KHI`/`UTC`), Default Overlay Visibility, About & Open-Source Licenses (TradingView Lightweight Charts Apache 2.0 attribution & link).
-   - *Phase 4 & 7 Active:* AI Explanation Providers status card and Alert Channels & Outbound Telegram quick link.
-   - *Future Sections:* Badged `Planned — Phase X` (Risk Limits, LAN PIN/Security, Execution Policies).
+10. **Settings (`Phase 10 Active`):**
+   - *Core Preferences:* Theme (`Dark`/`Light`), Candle Palette (`Default`/`Color-Blind Safe`), Default Display Timezone (`NY`/`KHI`/`UTC`), About & Open-Source Licenses (TradingView Lightweight Charts Apache 2.0 attribution & link).
+   - *Active Diagnostics & Ops:* Phase 4 AI Explanation Providers status card, Phase 7 Alert Channels & Outbound Telegram quick link, and Phase 10 **System Ops, Backup & Integrity** (DB WAL & `INTACT` / `TAMPER DETECTED` audit hash-chain badge, verified hot backup list & one-click trigger, deployment/security posture summary, and remote owner Sign Out / Revoke All Sessions controls; paired with the `OwnerAuthGate` on remote/VPS `401` and global offline read-only banner).
 
 ---
 

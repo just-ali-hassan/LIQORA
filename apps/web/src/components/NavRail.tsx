@@ -14,6 +14,7 @@ import {
 import {
   useApprovalExecutionEnabled,
   useJournalAndAlertsEnabled,
+  useMobileVpsHardeningEnabled,
   useTurboExecutionEnabled,
 } from '../lib/feature-flags.js';
 import {
@@ -43,13 +44,18 @@ export function NavRail() {
   const journalAndAlertsEnabled = useJournalAndAlertsEnabled();
   const approvalExecutionEnabled = useApprovalExecutionEnabled();
   const turboExecutionEnabled = useTurboExecutionEnabled();
+  const mobileVpsHardeningEnabled = useMobileVpsHardeningEnabled();
 
   if (zenMode) {
     return null;
   }
 
   const visibleScreens = getVisibleScreens(journalAndAlertsEnabled);
-  const flagOptions = { journalAndAlertsEnabled, approvalExecutionEnabled };
+  const flagOptions = {
+    journalAndAlertsEnabled,
+    approvalExecutionEnabled,
+    mobileVpsHardeningEnabled,
+  };
 
   return (
     <nav
@@ -114,13 +120,15 @@ export function NavRail() {
 
       <div className="px-1 text-center">
         <span className="tabular-nums text-[10px] font-semibold tracking-wider text-text-muted">
-          {turboExecutionEnabled
-            ? 'P9'
-            : approvalExecutionEnabled
-              ? 'P8'
-              : journalAndAlertsEnabled
-                ? 'P7'
-                : 'P6'}
+          {mobileVpsHardeningEnabled
+            ? 'P10'
+            : turboExecutionEnabled
+              ? 'P9'
+              : approvalExecutionEnabled
+                ? 'P8'
+                : journalAndAlertsEnabled
+                  ? 'P7'
+                  : 'P6'}
         </span>
       </div>
     </nav>

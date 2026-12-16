@@ -25,9 +25,18 @@ export function selectTurboExecutionEnabled(override?: boolean): boolean {
   return override !== undefined ? override : FEATURE_FLAGS.TURBO_EXECUTION.enabled;
 }
 
+/**
+ * Pure selector for the Phase 10 Mobile PWA & VPS Hardening feature flag.
+ * Defaults to `FEATURE_FLAGS.MOBILE_VPS_HARDENING.enabled` unless explicitly overridden.
+ */
+export function selectMobileVpsHardeningEnabled(override?: boolean): boolean {
+  return override !== undefined ? override : FEATURE_FLAGS.MOBILE_VPS_HARDENING.enabled;
+}
+
 export const FeatureFlagsContext = createContext<boolean | undefined>(undefined);
 export const ApprovalExecutionFlagContext = createContext<boolean | undefined>(undefined);
 export const TurboExecutionFlagContext = createContext<boolean | undefined>(undefined);
+export const MobileVpsHardeningFlagContext = createContext<boolean | undefined>(undefined);
 
 /**
  * Centralized hook for checking whether Phase 7 Journal & Alerts UI and APIs are enabled.
@@ -51,4 +60,12 @@ export function useApprovalExecutionEnabled(): boolean {
 export function useTurboExecutionEnabled(): boolean {
   const override = useContext(TurboExecutionFlagContext);
   return selectTurboExecutionEnabled(override);
+}
+
+/**
+ * Centralized hook for checking whether Phase 10 Mobile PWA & VPS Hardening UI and Ops are enabled.
+ */
+export function useMobileVpsHardeningEnabled(): boolean {
+  const override = useContext(MobileVpsHardeningFlagContext);
+  return selectMobileVpsHardeningEnabled(override);
 }

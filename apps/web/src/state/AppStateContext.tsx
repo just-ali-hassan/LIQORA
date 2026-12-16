@@ -26,6 +26,7 @@ import {
   type AlertRule,
   type AnalysisSnapshotPayload,
   type ApprovalTicket,
+  type AuthSessionResponse,
   type Candle,
   type DataProvenance,
   type DisplayTimezone,
@@ -47,9 +48,12 @@ import {
   type SetupGrade,
   type SignalRecord,
   type StrategySummary,
+  type SystemBackupsListResponse,
   type SystemHealth,
+  type SystemIntegrityResponse,
   type SystemStatus,
   type Timeframe,
+  type TriggerBackupResponse,
   type TurboEvaluationRecord,
   type TurboStatusResponse,
   type UiSettings,
@@ -64,6 +68,7 @@ import {
 import {
   ApiClientError,
   activateStrategy,
+  authenticateOwnerPin,
   cancelPaperOrder,
   closePaperPosition,
   deactivateStrategy,
@@ -71,6 +76,7 @@ import {
   engageEmergencyStop,
   explainSignal,
   fetchAnalysisLatest,
+  fetchAuthSession,
   fetchMarketCandles,
   fetchMarketProviders,
   fetchMarketSnapshot,
@@ -82,12 +88,17 @@ import {
   fetchSettings,
   fetchSignalsList,
   fetchStrategies,
+  fetchSystemBackups,
   fetchSystemHealth,
+  fetchSystemIntegrity,
   fetchSystemStatus,
   fetchWatchlist,
+  logoutOwnerSession,
   overridePaperTilt,
   placePaperOrder,
   resetPaperAccount,
+  revokeAllOwnerSessions,
+  triggerSystemBackup,
   updateUiSettings,
   type CancelPaperOrderResponse,
   type ClosePaperPositionResponse,
@@ -97,9 +108,11 @@ import {
 import {
   ApprovalExecutionFlagContext,
   FeatureFlagsContext,
+  MobileVpsHardeningFlagContext,
   TurboExecutionFlagContext,
   selectApprovalExecutionEnabled,
   selectJournalAndAlertsEnabled,
+  selectMobileVpsHardeningEnabled,
   selectTurboExecutionEnabled,
 } from '../lib/feature-flags.js';
 import {
@@ -135,10 +148,25 @@ export interface AppStateContextValue
   readonly journalAndAlertsEnabled: boolean;
   readonly approvalExecutionEnabled: boolean;
   readonly turboExecutionEnabled: boolean;
+  readonly mobileVpsHardeningEnabled: boolean;
   readonly executionSubTab: ExecutionWorkspaceTab;
   readonly setExecutionSubTab: (tab: ExecutionWorkspaceTab) => void;
   readonly openTurboControls: () => void;
   readonly isOffline: boolean;
+  readonly authSession: AuthSessionResponse | null;
+  readonly authGateRequired: boolean;
+  readonly authSubmitting: boolean;
+  readonly authError: string | null;
+  readonly signInOwner: (passphraseOrPin: string) => Promise<boolean>;
+  readonly signOutOwner: () => Promise<void>;
+  readonly revokeAllSessionsAction: () => Promise<void>;
+  readonly systemIntegrity: SystemIntegrityResponse | null;
+  readonly systemBackups: SystemBackupsListResponse | null;
+  readonly systemOpsLoading: boolean;
+  readonly backupCreating: boolean;
+  readonly backupError: string | null;
+  readonly refreshSystemOps: () => Promise<void>;
+  readonly createVerifiedBackupAction: () => Promise<TriggerBackupResponse | null>;
   readonly activeScreen: ScreenId;
   readonly setScreen: (screen: ScreenId) => void;
   readonly uiSettings: UiSettings;
@@ -379,6 +407,11 @@ export interface AppStateProviderProps {
   readonly journalAndAlertsEnabled?: boolean;
   readonly approvalExecutionEnabled?: boolean;
   readonly turboExecutionEnabled?: boolean;
+  readonly mobileVpsHardeningEnabled?: boolean;
+  readonly initialOffline?: boolean;
+  readonly initialAuthSession?: AuthSessionResponse | null;
+  readonly initialSystemIntegrity?: SystemIntegrityResponse | null;
+  readonly initialSystemBackups?: SystemBackupsListResponse | null;
   readonly initialScreen?: ScreenId;
   readonly initialExecutionSubTab?: ExecutionWorkspaceTab;
   readonly initialSystemStatus?: SystemStatus | null;
@@ -413,6 +446,11 @@ export function AppStateProvider({
   journalAndAlertsEnabled: journalAndAlertsOverride,
   approvalExecutionEnabled: approvalExecutionOverride,
   turboExecutionEnabled: turboExecutionOverride,
+  mobileVpsHardeningEnabled: mobileVpsHardeningOverride,
+  initialOffline,
+  initialAuthSession = null,
+  initialSystemIntegrity = null,
+  initialSystemBackups = null,
   initialScreen,
   initialExecutionSubTab = 'approval',
   initialSystemStatus = null,
@@ -443,10 +481,33 @@ export function AppStateProvider({
   const journalAndAlertsEnabled = selectJournalAndAlertsEnabled(journalAndAlertsOverride);
   const approvalExecutionEnabled = selectApprovalExecutionEnabled(approvalExecutionOverride);
   const turboExecutionEnabled = selectTurboExecutionEnabled(turboExecutionOverride);
+  const mobileVpsHardeningEnabled = selectMobileVpsHardeningEnabled(mobileVpsHardeningOverride);
 
-  const [isOffline, setIsOffline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine === false : false,
+  const [browserOffline, setBrowserOffline] = useState<boolean>(() =>
+    initialOffline !== undefined
+      ? initialOffline
+      : typeof navigator !== 'undefined'
+        ? navigator.onLine === false
+        : false,
   );
+  const [backendUnreachable, setBackendUnreachable] = useState<boolean>(false);
+  const isOffline = browserOffline || backendUnreachable;
+
+  const [authSession, setAuthSession] = useState<AuthSessionResponse | null>(initialAuthSession);
+  const [authSubmitting, setAuthSubmitting] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const authGateRequired = Boolean(authSession?.authRequired && !authSession.authenticated);
+
+  const [systemIntegrity, setSystemIntegrity] = useState<SystemIntegrityResponse | null>(
+    initialSystemIntegrity,
+  );
+  const [systemBackups, setSystemBackups] = useState<SystemBackupsListResponse | null>(
+    initialSystemBackups,
+  );
+  const [systemOpsLoading, setSystemOpsLoading] = useState<boolean>(false);
+  const [backupCreating, setBackupCreating] = useState<boolean>(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const backupCreateLockRef = useRef<boolean>(false);
 
   const [activeScreen, setActiveScreen] = useState<ScreenId>(() => {
     if (initialScreen) {
@@ -607,20 +668,7 @@ export function AppStateProvider({
     pushToast,
   });
 
-  // Track browser online / offline state for PWA read-only fallback
-  useEffect(() => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
+  // Browser online / offline state tracked below after refreshBootstrap is defined
 
   // Sync theme tokens & data-theme attribute on document
   useEffect(() => {
@@ -1031,12 +1079,12 @@ export function AppStateProvider({
 
   // Fetch candles whenever active symbol or timeframe changes & update WS subscriptions
   useEffect(() => {
-    if (disableNetworkBootstrap) {
+    if (disableNetworkBootstrap || authGateRequired) {
       return;
     }
     void loadChartCandles(activeSymbol, activeTimeframe, false);
     wsClientRef.current?.setViewTopics(activeSymbol, activeTimeframe);
-  }, [activeSymbol, activeTimeframe, disableNetworkBootstrap, loadChartCandles]);
+  }, [activeSymbol, activeTimeframe, authGateRequired, disableNetworkBootstrap, loadChartCandles]);
 
   const refreshDiagnostics = useCallback(async () => {
     if (disableNetworkBootstrap) {
@@ -1211,11 +1259,131 @@ export function AppStateProvider({
   } = executionSlice;
   const { refreshTurboState, handleTurboWsDelta, handleTurboEStopPreemption } = turboSlice;
 
+  const refreshSystemOps = useCallback(async () => {
+    if (disableNetworkBootstrap || !mobileVpsHardeningEnabled || authGateRequired) {
+      return;
+    }
+    setSystemOpsLoading(true);
+    setBackupError(null);
+    try {
+      const [integrity, backups] = await Promise.all([
+        fetchSystemIntegrity(),
+        fetchSystemBackups(),
+      ]);
+      setSystemIntegrity(integrity);
+      setSystemBackups(backups);
+      setBackendUnreachable(false);
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 401) {
+        setAuthSession((prev) => ({
+          authenticated: false,
+          authRequired: true,
+          lanModeEnabled: prev?.lanModeEnabled ?? true,
+          trustProxyTls: prev?.trustProxyTls ?? true,
+          allowInsecureLanHttp: prev?.allowInsecureLanHttp ?? false,
+          pinConfigured: prev?.pinConfigured ?? true,
+          bindingAddress: prev?.bindingAddress ?? '127.0.0.1:8787',
+          sessionId: null,
+          expiresUtcMs: null,
+        }));
+        return;
+      }
+      if (error instanceof ApiClientError && error.code === 'NETWORK_ERROR') {
+        setBackendUnreachable(true);
+      }
+      setBackupError(
+        error instanceof Error ? error.message : 'Unable to load system integrity and backups.',
+      );
+    } finally {
+      setSystemOpsLoading(false);
+    }
+  }, [authGateRequired, disableNetworkBootstrap, mobileVpsHardeningEnabled]);
+
+  const createVerifiedBackupAction =
+    useCallback(async (): Promise<TriggerBackupResponse | null> => {
+      if (backupCreateLockRef.current || backupCreating || isOffline) {
+        return null;
+      }
+      backupCreateLockRef.current = true;
+      setBackupCreating(true);
+      setBackupError(null);
+      try {
+        const result = await triggerSystemBackup({ kind: 'manual' });
+        setSystemBackups((prev) => {
+          const existing = prev?.backups ?? [];
+          const prunedSet = new Set(result.prunedBackupIds);
+          const filtered = existing.filter(
+            (item) => item.backupId !== result.backup.backupId && !prunedSet.has(item.backupId),
+          );
+          return {
+            backups: [result.backup, ...filtered],
+            retentionLimit: prev?.retentionLimit ?? 14,
+          };
+        });
+        if (!disableNetworkBootstrap) {
+          const [integrity, backups] = await Promise.all([
+            fetchSystemIntegrity().catch(() => null),
+            fetchSystemBackups().catch(() => null),
+          ]);
+          if (integrity) {
+            setSystemIntegrity(integrity);
+          }
+          if (backups) {
+            setSystemBackups(backups);
+          }
+        }
+        pushToast('info', `Verified backup created: ${result.backup.backupId}`);
+        return result;
+      } catch (error) {
+        if (error instanceof ApiClientError && error.status === 401) {
+          setAuthSession((prev) => ({
+            authenticated: false,
+            authRequired: true,
+            lanModeEnabled: prev?.lanModeEnabled ?? true,
+            trustProxyTls: prev?.trustProxyTls ?? true,
+            allowInsecureLanHttp: prev?.allowInsecureLanHttp ?? false,
+            pinConfigured: prev?.pinConfigured ?? true,
+            bindingAddress: prev?.bindingAddress ?? '127.0.0.1:8787',
+            sessionId: null,
+            expiresUtcMs: null,
+          }));
+          return null;
+        }
+        if (error instanceof ApiClientError && error.code === 'NETWORK_ERROR') {
+          setBackendUnreachable(true);
+        }
+        const message =
+          error instanceof ApiClientError &&
+          error.status === 429 &&
+          error.retryAfterSec !== undefined
+            ? `Rate limited (${error.code}) — retry after ${error.retryAfterSec}s.`
+            : error instanceof Error
+              ? error.message
+              : 'Verified backup creation failed.';
+        setBackupError(message);
+        pushToast('warn', message);
+        return null;
+      } finally {
+        backupCreateLockRef.current = false;
+        setBackupCreating(false);
+      }
+    }, [backupCreating, disableNetworkBootstrap, isOffline, pushToast]);
+
   const refreshBootstrap = useCallback(async () => {
     if (disableNetworkBootstrap) {
       return;
     }
     try {
+      const sessionRes = await fetchAuthSession().catch(() => null);
+      if (sessionRes) {
+        setAuthSession(sessionRes);
+        if (sessionRes.authRequired && !sessionRes.authenticated) {
+          setBackendUnreachable(false);
+          setBackendError(null);
+          return;
+        }
+      }
+
       const [status, safety, settings, wl, health, providers, strategyList] = await Promise.all([
         fetchSystemStatus(),
         fetchSafetyState(),
@@ -1240,6 +1408,7 @@ export function AppStateProvider({
       }
       setUiSettings(settings.settings.ui);
       setBackendError(null);
+      setBackendUnreachable(false);
       if (journalAndAlertsEnabled) {
         void refreshAlertsState();
       }
@@ -1250,6 +1419,25 @@ export function AppStateProvider({
         void refreshTurboState();
       }
     } catch (error) {
+      if (error instanceof ApiClientError && error.status === 401) {
+        setAuthSession((prev) => ({
+          authenticated: false,
+          authRequired: true,
+          lanModeEnabled: prev?.lanModeEnabled ?? true,
+          trustProxyTls: prev?.trustProxyTls ?? true,
+          allowInsecureLanHttp: prev?.allowInsecureLanHttp ?? false,
+          pinConfigured: prev?.pinConfigured ?? true,
+          bindingAddress: prev?.bindingAddress ?? '127.0.0.1:8787',
+          sessionId: null,
+          expiresUtcMs: null,
+        }));
+        setBackendUnreachable(false);
+        setBackendError(null);
+        return;
+      }
+      if (error instanceof ApiClientError && error.code === 'NETWORK_ERROR') {
+        setBackendUnreachable(true);
+      }
       const message =
         error instanceof Error ? error.message : 'Unable to reach local LIQORA backend.';
       setBackendError(message);
@@ -1266,12 +1454,135 @@ export function AppStateProvider({
     turboExecutionEnabled,
   ]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const handleOnline = () => {
+      setBrowserOffline(false);
+      setBackendUnreachable(false);
+      if (!disableNetworkBootstrap) {
+        void refreshBootstrap();
+      }
+    };
+    const handleOffline = () => setBrowserOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [disableNetworkBootstrap, refreshBootstrap]);
+
+  const signInOwner = useCallback(
+    async (passphraseOrPin: string): Promise<boolean> => {
+      if (authSubmitting || isOffline) {
+        return false;
+      }
+      setAuthSubmitting(true);
+      setAuthError(null);
+      try {
+        const res = await authenticateOwnerPin(passphraseOrPin);
+        setAuthSession((prev) => ({
+          authenticated: res.authenticated,
+          authRequired: prev?.authRequired ?? true,
+          lanModeEnabled: prev?.lanModeEnabled ?? true,
+          trustProxyTls: prev?.trustProxyTls ?? true,
+          allowInsecureLanHttp: prev?.allowInsecureLanHttp ?? false,
+          pinConfigured: true,
+          bindingAddress: prev?.bindingAddress ?? '127.0.0.1:8787',
+          sessionId: res.sessionId,
+          expiresUtcMs: res.expiresUtcMs,
+        }));
+        setBackendUnreachable(false);
+        setBackendError(null);
+        await refreshBootstrap();
+        if (activeScreenRef.current === 'settings' && mobileVpsHardeningEnabled) {
+          void refreshSystemOps();
+        }
+        pushToast('info', 'Owner session authenticated.');
+        return true;
+      } catch (error) {
+        if (error instanceof ApiClientError && error.code === 'NETWORK_ERROR') {
+          setBackendUnreachable(true);
+        }
+        const message =
+          error instanceof ApiClientError &&
+          error.status === 429 &&
+          error.retryAfterSec !== undefined
+            ? `Authentication temporarily locked — retry after ${error.retryAfterSec}s.`
+            : error instanceof Error
+              ? error.message
+              : 'Authentication failed.';
+        setAuthError(message);
+        return false;
+      } finally {
+        setAuthSubmitting(false);
+      }
+    },
+    [
+      authSubmitting,
+      isOffline,
+      mobileVpsHardeningEnabled,
+      pushToast,
+      refreshBootstrap,
+      refreshSystemOps,
+    ],
+  );
+
+  const signOutOwner = useCallback(async () => {
+    if (isOffline) {
+      return;
+    }
+    try {
+      await logoutOwnerSession();
+    } catch {
+      // Clear local session state even if session already expired
+    }
+    setAuthSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            authenticated: prev.authRequired ? false : true,
+            sessionId: null,
+            expiresUtcMs: null,
+          }
+        : null,
+    );
+    pushToast('info', 'Signed out of owner session.');
+  }, [isOffline, pushToast]);
+
+  const revokeAllSessionsAction = useCallback(async () => {
+    if (isOffline) {
+      return;
+    }
+    const res = await revokeAllOwnerSessions();
+    setAuthSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            authenticated: prev.authRequired ? false : true,
+            sessionId: null,
+            expiresUtcMs: null,
+          }
+        : null,
+    );
+    pushToast('warn', `Revoked ${res.revokedCount} active session(s).`);
+  }, [isOffline, pushToast]);
+
   // Initial REST bootstrap + multiplexed /ws subscription
   useEffect(() => {
     if (disableNetworkBootstrap) {
       return;
     }
     void refreshBootstrap();
+  }, [disableNetworkBootstrap, refreshBootstrap]);
+
+  useEffect(() => {
+    if (disableNetworkBootstrap || authGateRequired) {
+      setWsConnected(false);
+      return;
+    }
 
     const handleFrame = (frame: WsServerFrame) => {
       if (frame.kind !== 'delta') {
@@ -1544,6 +1855,7 @@ export function AppStateProvider({
     };
   }, [
     approvalExecutionEnabled,
+    authGateRequired,
     disableNetworkBootstrap,
     handleAlertWsDelta,
     handleExecutionWsDelta,
@@ -1557,7 +1869,7 @@ export function AppStateProvider({
   ]);
 
   useEffect(() => {
-    if (disableNetworkBootstrap) {
+    if (disableNetworkBootstrap || authGateRequired) {
       return;
     }
     if (activeScreen === 'overview') {
@@ -1581,12 +1893,16 @@ export function AppStateProvider({
       if (turboExecutionEnabled) {
         void refreshTurboState();
       }
+    } else if (activeScreen === 'settings' && mobileVpsHardeningEnabled) {
+      void refreshSystemOps();
     }
   }, [
     activeScreen,
     approvalExecutionEnabled,
+    authGateRequired,
     disableNetworkBootstrap,
     journalAndAlertsEnabled,
+    mobileVpsHardeningEnabled,
     refreshAlertsState,
     refreshDiagnostics,
     refreshExecutionState,
@@ -1594,6 +1910,7 @@ export function AppStateProvider({
     refreshPaperState,
     refreshSignals,
     refreshStrategies,
+    refreshSystemOps,
     refreshTurboState,
     turboExecutionEnabled,
   ]);
@@ -1850,10 +2167,25 @@ export function AppStateProvider({
       journalAndAlertsEnabled,
       approvalExecutionEnabled,
       turboExecutionEnabled,
+      mobileVpsHardeningEnabled,
       executionSubTab,
       setExecutionSubTab,
       openTurboControls,
       isOffline,
+      authSession,
+      authGateRequired,
+      authSubmitting,
+      authError,
+      signInOwner,
+      signOutOwner,
+      revokeAllSessionsAction,
+      systemIntegrity,
+      systemBackups,
+      systemOpsLoading,
+      backupCreating,
+      backupError,
+      refreshSystemOps,
+      createVerifiedBackupAction,
       ...journalAlertsSlice,
       ...executionSlice,
       ...turboSlice,
@@ -2027,9 +2359,24 @@ export function AppStateProvider({
       journalAndAlertsEnabled,
       approvalExecutionEnabled,
       turboExecutionEnabled,
+      mobileVpsHardeningEnabled,
       executionSubTab,
       openTurboControls,
       isOffline,
+      authSession,
+      authGateRequired,
+      authSubmitting,
+      authError,
+      signInOwner,
+      signOutOwner,
+      revokeAllSessionsAction,
+      systemIntegrity,
+      systemBackups,
+      systemOpsLoading,
+      backupCreating,
+      backupError,
+      refreshSystemOps,
+      createVerifiedBackupAction,
       journalAlertsSlice,
       executionSlice,
       turboSlice,
@@ -2040,7 +2387,9 @@ export function AppStateProvider({
     <FeatureFlagsContext.Provider value={journalAndAlertsEnabled}>
       <ApprovalExecutionFlagContext.Provider value={approvalExecutionEnabled}>
         <TurboExecutionFlagContext.Provider value={turboExecutionEnabled}>
-          <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+          <MobileVpsHardeningFlagContext.Provider value={mobileVpsHardeningEnabled}>
+            <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+          </MobileVpsHardeningFlagContext.Provider>
         </TurboExecutionFlagContext.Provider>
       </ApprovalExecutionFlagContext.Provider>
     </FeatureFlagsContext.Provider>

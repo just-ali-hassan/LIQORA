@@ -70,7 +70,7 @@ export function BottomSheet() {
       aria-label="Mobile analysis and watchlist sheet"
       data-testid="mobile-bottom-sheet"
       data-snap={snap}
-      className={`fixed inset-x-0 bottom-[56px] z-30 flex flex-col overflow-hidden rounded-t-[14px] border-t border-border-strong bg-bg-surface shadow-2xl transition-[height] duration-150 ease-out md:hidden ${SNAP_CLASSES[snap]}`}
+      className={`fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 flex flex-col overflow-hidden rounded-t-[14px] border-t border-border-strong bg-bg-surface shadow-2xl transition-[height] duration-150 ease-out md:hidden ${SNAP_CLASSES[snap]}`}
     >
       {/* Dedicated Drag Handle + Peek Summary (never overlaps chart gestures) */}
       <div

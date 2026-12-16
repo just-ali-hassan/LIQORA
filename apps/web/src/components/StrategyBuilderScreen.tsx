@@ -95,6 +95,7 @@ export function StrategyBuilderScreen() {
     deactivateStrategyById,
     uiSettings,
     pushToast,
+    isOffline,
   } = useAppState();
 
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -783,7 +784,7 @@ export function StrategyBuilderScreen() {
                           {!strategy.isArchived && (
                             <button
                               type="button"
-                              disabled={isBusy}
+                              disabled={isBusy || isOffline}
                               onClick={() => {
                                 void handleToggleActivate(strategy);
                               }}
@@ -811,7 +812,7 @@ export function StrategyBuilderScreen() {
                           {!strategy.isArchived && (
                             <button
                               type="button"
-                              disabled={isBusy}
+                              disabled={isBusy || isOffline}
                               onClick={() => {
                                 void handleCloneStrategy(strategy);
                               }}
@@ -840,7 +841,7 @@ export function StrategyBuilderScreen() {
 
                               <button
                                 type="button"
-                                disabled={isBusy}
+                                disabled={isBusy || isOffline}
                                 onClick={() => {
                                   void handleArchiveStrategy(strategy);
                                 }}
@@ -1314,7 +1315,7 @@ export function StrategyBuilderScreen() {
                     <>
                       <button
                         type="button"
-                        disabled={isSaving || isValidating}
+                        disabled={isSaving || isValidating || isOffline}
                         onClick={() => {
                           void handleUpdateMetadata();
                         }}
@@ -1327,7 +1328,7 @@ export function StrategyBuilderScreen() {
 
                       <button
                         type="button"
-                        disabled={isSaving || isValidating}
+                        disabled={isSaving || isValidating || isOffline}
                         onClick={() => {
                           void handleSaveNewVersion();
                         }}
@@ -1347,7 +1348,7 @@ export function StrategyBuilderScreen() {
                   {!editingTargetStrategy && (
                     <button
                       type="button"
-                      disabled={isSaving || isValidating}
+                      disabled={isSaving || isValidating || isOffline}
                       onClick={() => {
                         void handleSaveNewStrategy();
                       }}

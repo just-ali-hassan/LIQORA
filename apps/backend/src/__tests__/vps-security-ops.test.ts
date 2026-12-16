@@ -51,10 +51,10 @@ afterAll(() => {
 describe('apps/backend Phase 10A VPS Security Hardening, Auth & Ops', () => {
   const fixedNowUtcMs = Date.UTC(2026, 11, 16, 16, 0, 0);
 
-  it('keeps LIVE_TRADING_ENABLED=false and FEATURE_FLAGS.MOBILE_VPS_HARDENING.enabled=false', () => {
+  it('keeps LIVE_TRADING_ENABLED=false and enables FEATURE_FLAGS.MOBILE_VPS_HARDENING.enabled=true', () => {
     const cfg = loadBackendConfig({ env: {}, checkGitHygiene: false });
     expect(cfg.liveTradingEnabled).toBe(false);
-    expect(FEATURE_FLAGS.MOBILE_VPS_HARDENING.enabled).toBe(false);
+    expect(FEATURE_FLAGS.MOBILE_VPS_HARDENING.enabled).toBe(true);
   });
 
   it('fails closed at boot for non-loopback or LAN/VPS modes lacking auth or TLS config', async () => {

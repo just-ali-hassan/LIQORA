@@ -94,6 +94,7 @@ export function PaperTradingScreen() {
     overridePaperTiltByReason,
     setScreen,
     pushToast,
+    isOffline,
   } = useAppState();
 
   const [symbol, setSymbol] = useState<string>(activeSymbol || 'BTCUSDT');
@@ -433,8 +434,9 @@ export function PaperTradingScreen() {
               <button
                 type="button"
                 onClick={() => setResetDialogOpen(true)}
+                disabled={isOffline}
                 data-testid="paper-reset-account-btn"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] border border-border-strong bg-bg-elevated px-3 py-2 text-xs font-semibold text-text-primary hover:bg-bg-overlay"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] border border-border-strong bg-bg-elevated px-3 py-2 text-xs font-semibold text-text-primary hover:bg-bg-overlay disabled:opacity-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Reset Paper Account</span>
@@ -468,8 +470,9 @@ export function PaperTradingScreen() {
             <button
               type="button"
               onClick={() => setTiltOverrideOpen(true)}
+              disabled={isOffline}
               data-testid="paper-override-tilt-btn"
-              className="min-h-[40px] rounded-[8px] border border-border-strong bg-bg-surface px-3 py-1.5 font-semibold text-text-primary hover:bg-bg-overlay"
+              className="min-h-[44px] rounded-[8px] border border-border-strong bg-bg-surface px-3 py-1.5 font-semibold text-text-primary hover:bg-bg-overlay disabled:opacity-50"
             >
               Override Paper Tilt…
             </button>
@@ -888,7 +891,7 @@ export function PaperTradingScreen() {
               </button>
               <button
                 type="submit"
-                disabled={submitBusy || emergencyStopEngaged}
+                disabled={submitBusy || emergencyStopEngaged || isOffline}
                 data-testid="paper-submit-order-btn"
                 className="min-h-[44px] rounded-[8px] bg-accent-strong px-3 py-2 text-xs font-semibold text-accent-on-fill hover:opacity-90 disabled:opacity-60"
               >
@@ -975,9 +978,9 @@ export function PaperTradingScreen() {
                                 onClick={() => {
                                   void handleClosePosition(pos.id);
                                 }}
-                                disabled={mutatingId === pos.id}
+                                disabled={mutatingId === pos.id || isOffline}
                                 data-testid={`close-paper-position-${pos.id}`}
-                                className="inline-flex min-h-[36px] items-center gap-1 rounded-[6px] border border-border-strong bg-bg-elevated px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-bg-overlay disabled:opacity-50"
+                                className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-border-strong bg-bg-elevated px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-bg-overlay disabled:opacity-50 md:min-h-[36px]"
                               >
                                 <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Close</span>
@@ -1064,9 +1067,9 @@ export function PaperTradingScreen() {
                                 onClick={() => {
                                   void handleCancelOrder(ord.id);
                                 }}
-                                disabled={mutatingId === ord.id}
+                                disabled={mutatingId === ord.id || isOffline}
                                 data-testid={`cancel-paper-order-${ord.id}`}
-                                className="min-h-[36px] rounded-[6px] border border-border-strong bg-bg-elevated px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-bg-overlay disabled:opacity-50"
+                                className="min-h-[44px] rounded-[6px] border border-border-strong bg-bg-elevated px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-bg-overlay disabled:opacity-50 md:min-h-[36px]"
                               >
                                 Cancel
                               </button>

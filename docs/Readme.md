@@ -1,7 +1,7 @@
 # LIQORA — Engineering Documentation Hub
 
 **Document Version:** 1.0  
-**Status Banner:** `Current Phase: Pre-Implementation — All 14 Docs Ready for Phase 1 Slice 1A`  
+**Status Banner:** `Phase 10 Complete (Slices 10A–10C) — Ready for Final Release Exit Gate (v0.10.0-phase-10)`  
 **Scope Note:** `docs/Readme.md` is the engineering specification hub. See [../README.md](../README.md) for the concise repository front door.
 
 > **Risk & Attribution Notice:** LIQORA is a personal trading analysis and execution workspace—not financial advice and carries no guarantee of profit. Chart rendering uses open-source **TradingView Lightweight Charts** (Apache 2.0) with required TradingView attribution ([https://www.tradingview.com/](https://www.tradingview.com/)).
@@ -91,16 +91,16 @@
 
 | Phase | Scope Summary | Milestone Tag | Status |
 | :--- | :--- | :--- | :--- |
-| **Phase 1 (1A–1D)** | Monorepo, SQLite P1, Fastify + Mock Adapter + `/ws`, PWA Shell, Charting + SMC Placeholders + Honest AI Panel | `v0.1.0-phase-1` | **Ready (Next)** |
-| **Phase 2** | Binance Spot Public Adapter (`BTC/ETH/SOL`), `candles` persistence, 3-state Feed Health, Overview, Phase 2b Exness spike | `v0.2.0-phase-2` | Pending |
-| **Phase 3** | Deterministic `analysis-engine` (`smc-ict-baseline v1`), MTF confluence, Killzones, Setup Grading, Signal Details | `v0.3.0-phase-3` | Pending |
-| **Phase 4** | Provider-agnostic `ai-layer` (Gemini primary + Ollama fallback), `(signalId, promptVersion)` cache | `v0.4.0-phase-4` | Pending |
-| **Phase 5** | Custom Strategy Builder, closed Rule AST DSL, AI rule translator (`is_enabled = 0` drafts) | `v0.5.0-phase-5` | Pending |
-| **Phase 6** | Historical Backtesting, Bar-by-Bar Replay, isolated Paper Trading + Paper Tilt Guardrail | `v0.6.0-phase-6` | Pending |
-| **Phase 7** | Trade Journal, PNG/WebP attachments, local + Telegram outbound alerts, optional read-only `stdio` MCP | `v0.7.0-phase-7` | Pending |
-| **Phase 8** | Risk Engine 30s HMAC tokens, DPAPI live keys, Approval Mode UI, `LiveExecutionAdapter` (Testnet → bounded live) | `v0.8.0-phase-8` | Pending |
-| **Phase 9** | Turbo Mode execution (unlocked strictly after Phase `8→9` Soak Gate) | `v0.9.0-phase-9` | Pending |
-| **Phase 10** | Mobile PWA polish + optional hardened VPS deployment guide | `v1.0.0-phase-10` | Pending |
+| **Phase 1 (1A–1D)** | Monorepo, SQLite P1, Fastify + Mock Adapter + `/ws`, PWA Shell, Charting + SMC Placeholders + Honest AI Panel | `v0.1.0-phase-1` | Complete |
+| **Phase 2** | Binance Spot Public Adapter (`BTC/ETH/SOL`), `candles` persistence, 3-state Feed Health, Overview, Phase 2b Exness spike | `v0.2.0-phase-2` | Complete |
+| **Phase 3** | Deterministic `analysis-engine` (`smc-ict-baseline v1`), MTF confluence, Killzones, Setup Grading, Signal Details | `v0.3.0-phase-3` | Complete |
+| **Phase 4** | Provider-agnostic `ai-layer` (Gemini primary + Ollama fallback), `(signalId, promptVersion)` cache | `v0.4.0-phase-4` | Complete |
+| **Phase 5** | Custom Strategy Builder, closed Rule AST DSL, AI rule translator (`is_enabled = 0` drafts) | `v0.5.0-phase-5` | Complete |
+| **Phase 6** | Historical Backtesting, Bar-by-Bar Replay, isolated Paper Trading + Paper Tilt Guardrail | `v0.6.0-phase-6` | Complete |
+| **Phase 7** | Trade Journal, PNG/WebP attachments, local + Telegram outbound alerts, optional read-only `stdio` MCP | `v0.7.0-phase-7` | Complete |
+| **Phase 8** | Risk Engine 30s HMAC tokens, DPAPI live keys, Approval Mode UI, `LiveExecutionAdapter` (Testnet → bounded live) | `v0.8.0-phase-8` | Complete |
+| **Phase 9** | Turbo Mode execution (unlocked strictly after Phase `8→9` Soak Gate) | `v0.9.0-phase-9` | Complete |
+| **Phase 10 (10A–10C)** | Online SQLite backup/integrity & auth hardening (`10A`), hardened Docker/Caddy/Nginx/systemd & ops CLIs (`10B`), Mobile PWA polish, offline read-only UX, remote auth & System Ops UI (`10C`) | `v1.0.0-phase-10` | **Complete (Exit Gate)** |
 
 ---
 
