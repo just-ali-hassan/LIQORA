@@ -87,9 +87,10 @@ sequenceDiagram
 - **Default Loopback Binding:** Fastify binds strictly to `127.0.0.1:${LIQORA_PORT:-8787}`—unreachable from any external network device.
 - **Recommended Mobile Remote / LAN Path (`tailscale serve`):**
   - Terminate TLS cleanly using **Tailscale Serve** (`tailscale serve https / http://127.0.0.1:8787`), providing automatic valid HTTPS certificates, WireGuard device-level authentication, and zero open LAN firewall ports.
-- **Fail-Closed Non-Loopback Startup Guard:** If `LIQORA_HOST` is set to a non-loopback address (`0.0.0.0` or LAN IP), backend refuses to boot unless:
-  1. A valid passphrase/PIN hash is configured, **AND**
-  2. TLS termination (`TRUST_PROXY_TLS=true`) is enabled **OR** dev-only `ALLOW_INSECURE_LAN_HTTP=true` is explicitly set.
+- **Fail-Closed Non-Loopback & Remote/LAN Startup Guard:** Backend refuses to boot unless a valid `LIQORA_PIN_HASH` is configured **AND** TLS termination (`TRUST_PROXY_TLS=true`) is enabled **OR** dev-only `ALLOW_INSECURE_LAN_HTTP=true` is explicitly set whenever:
+  1. `LIQORA_HOST` is set to a non-loopback address (`0.0.0.0` or LAN IP), **OR**
+  2. `LAN_MODE_ENABLED=true` (e.g., Tailscale Serve or VPS reverse proxy over `127.0.0.1`).
+  Non-loopback binds also require non-empty `ALLOWED_HOSTS` and `PUBLIC_ORIGIN`. When `TRUST_PROXY_TLS=true`, Fastify restricts `trustProxy` to local loopback proxy hops (`127.0.0.1`, `::1`, `loopback`) and rejects non-HTTPS `X-Forwarded-Proto` requests unless `ALLOW_INSECURE_LAN_HTTP=true`.
 - **Insecure Dev Override Hard-Block:** When `ALLOW_INSECURE_LAN_HTTP=true` is active:
   - Backend **hard-blocks `LIVE_TRADING_ENABLED=true`** (refuses to boot or arm live execution).
   - `SafetyStatusBar` displays a persistent warning indicator noting unencrypted local HTTP.
@@ -138,6 +139,7 @@ Prior to enabling `LIVE_TRADING_ENABLED=true`, the owner must configure on the e
 Fastify applies strict headers across all static PWA and API responses:
 - `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'`
 - `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY`
 - `Referrer-Policy: no-referrer`
 - `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()`
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` *(emitted when HTTPS / `TRUST_PROXY_TLS` is active)*

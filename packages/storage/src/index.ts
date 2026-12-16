@@ -6,14 +6,30 @@ export {
   type StorageRuntime,
 } from './boot.js';
 export {
+  checkpointWal,
   createOnlineBackup,
+  getWalFileStatus,
   openReadOnlySqliteConnection,
   openSqliteConnection,
   resolveDataDir,
+  runIntegrityCheck,
   runQuickCheck,
   type LiqoraDrizzleDb,
   type SqliteConnectionHandle,
+  type WalCheckpointMode,
+  type WalCheckpointResult,
+  type WalFileStatus,
 } from './connection.js';
+export {
+  BackupIntegrityManager,
+  BackupManagerError,
+  DEFAULT_BACKUP_RETENTION_LIMIT,
+  type BackupIntegrityManagerOptions,
+  type BackupManagerErrorCode,
+  type CreateVerifiedBackupOptions,
+  type CreateVerifiedBackupResult,
+  type RestorePreflightResult,
+} from './backup-manager.js';
 export {
   ReadOnlyStorageReader,
   openReadOnlyStorageReader,

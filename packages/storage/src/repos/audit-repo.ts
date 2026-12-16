@@ -206,6 +206,7 @@ export class AuditRepo {
           checkedRows,
           lastSeq,
           brokenAtSeq: row.seq,
+          brokenAtEventId: row.event_id,
           reason: `Non-contiguous seq: expected ${expectedSeq}, got ${row.seq}`,
         };
       }
@@ -215,6 +216,7 @@ export class AuditRepo {
           checkedRows,
           lastSeq,
           brokenAtSeq: row.seq,
+          brokenAtEventId: row.event_id,
           reason: `prev_hash mismatch at seq ${row.seq}`,
         };
       }
@@ -234,6 +236,7 @@ export class AuditRepo {
           checkedRows,
           lastSeq,
           brokenAtSeq: row.seq,
+          brokenAtEventId: row.event_id,
           reason: `event_hash tamper detected at seq ${row.seq}`,
         };
       }

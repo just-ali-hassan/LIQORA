@@ -971,7 +971,8 @@ Combined with `dependency-cruiser` boundaries (`ARCHITECTURE.md §4`), Paper Tra
 
 ### Online Backup Policy
 - **Strict Online API Only:** Backups execute exclusively via `better-sqlite3`'s `db.backup(destPath)` (or `VACUUM INTO`). Raw OS file copies (`cp`/`Copy-Item`) while WAL is active are **strictly forbidden** because they risk torn snapshots without `-wal` frames.
-- **Schedule & Retention:** Automated daily backup at UTC `00:05`, retaining the latest `14` daily files in `backups/daily/` plus all pre-migration snapshots in `backups/pre-migration/`.
+- **Atomic Manifest & Integrity Verification (`BackupIntegrityManager`):** Each verified snapshot writes `<backupId>.db` and `<backupId>.manifest.json` atomically (temp file + rename) inside `<LIQORA_DATA_DIR>/backups/<kind>/` (`manual`, `daily`, `pre-migration`) with strict `path.resolve` containment. Manifests record `schemaVersion`, `createdAtUtc`, `dbSha256`, `attachmentCount`, `auditTipSeq`, `auditTipHash`, and `attachmentChecksums`. Verification checks SHA-256 match, SQLite `PRAGMA integrity_check`, and full `audit_events` hash-chain linkage (reporting exact `brokenAtSeq` and `brokenAtEventId` on tamper). Safe restore preflight (`preflightRestore`) verifies all checks before any restore swap.
+- **Schedule & Retention:** Automated/manual daily & manual snapshots retain the latest `14` files per kind (`backups/daily/`, `backups/manual/`) plus all pre-migration snapshots in `backups/pre-migration/`.
 
 ---
 

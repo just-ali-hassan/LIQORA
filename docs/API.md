@@ -118,6 +118,7 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | Endpoint Group | Limit | Behavior on Exceed |
 | :--- | :--- | :--- |
 | `POST /api/v1/auth/pin` | `5 req / 5 min` per IP | `429 RATE_LIMITED` + progressive lockout + audit event |
+| `POST /api/v1/system/backups` | `10 req / min` | `429 RATE_LIMITED` (`Retry-After`) |
 | AI Triggers (`explain`, `translate`, `review`) | `10 req / min` | `429 RATE_LIMITED` (`Retry-After`) |
 | Compute-Heavy Backtests (`POST /api/v1/backtests`) | `10 req / min` | `429 RATE_LIMITED` (`Retry-After`) |
 | Order, Approval & Safety-Reducing Mutations | `20 req / min` | `429 RATE_LIMITED` (`Retry-After`) |
@@ -168,10 +169,14 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 | Method & Path | Phase | Cache | Guards & Notes |
 | :--- | :--- | :--- | :--- |
 | `GET /api/v1/system/status` | P1 | `no-store` | Single authoritative bootstrap payload for `SafetyStatusBar` before `/ws` connects (mode, `liveTradingEnabled`, E-Stop, watchdog, per-symbol feeds, AI status, LAN mode). |
-| `GET /api/v1/system/health` | P1/P2/P4 | `no-store` | Detailed watchdog diagnostics, SQLite quick check & audit chain status, ring buffer key counts, Phase 2 `candleCache` / `binanceThrottler` headroom diagnostics, plus Phase 4 `ai` provider & circuit-breaker telemetry. |
-| `POST /api/v1/auth/pin` | P1/LAN | `no-store` | Rate-limited (`5 / 5 min`). Verifies Argon2id/scrypt PIN hash; sets `httpOnly; SameSite=Strict` cookie. |
-| `POST /api/v1/auth/logout` | P1/LAN | `no-store` | Clears LAN session cookie. |
-| `GET /api/v1/auth/session` | P1/LAN | `no-store` | Returns `{ authenticated, lanModeEnabled, bindingAddress }`. |
+| `GET /api/v1/system/health` | P1/P2/P4/P10 | `no-store` | Detailed watchdog diagnostics, SQLite quick check & audit chain status, ring buffer key counts, Phase 2 `candleCache` / `binanceThrottler` headroom diagnostics, Phase 4 `ai` telemetry, plus Phase 10 `schemaVersion`, `walStatus`, and `backupSummary`. |
+| `GET /api/v1/system/integrity` | P10 | `no-store` | SQLite `PRAGMA quick_check`, `schemaVersion`, WAL file status, full `audit_events` hash-chain verification (`brokenAtSeq`, `brokenAtEventId`), and backup summary. |
+| `GET /api/v1/system/backups` | P10 | `no-store` | Lists verified SQLite backup manifests (`manual`, `daily`, `pre-migration`) and configured retention limit. |
+| `POST /api/v1/system/backups` | P10 | `no-store` | Rate-limited (`10 / min`). Triggers hot online SQLite backup (`db.backup()`), writes atomic SHA-256 + audit-tip manifest, verifies integrity + audit chain, prunes expired snapshots, and emits `BackupCreated`. |
+| `POST /api/v1/auth/pin` | P1/P10 | `no-store` | Rate-limited (`5 / 5 min`). Verifies scrypt PIN/passphrase hash (`timingSafeEqual`); sets `HttpOnly; SameSite=Strict` (`+ Secure` under `TRUST_PROXY_TLS`) opaque session cookie. |
+| `POST /api/v1/auth/logout` | P1/P10 | `no-store` | Revokes active server-side session hash and clears session cookie. |
+| `POST /api/v1/auth/revoke-all` | P10 | `no-store` | Purges all stored session hashes across devices, clears cookie, and emits `AllSessionsRevoked`. |
+| `GET /api/v1/auth/session` | P1/P10 | `no-store` | Returns `{ authenticated, authRequired, lanModeEnabled, trustProxyTls, allowInsecureLanHttp, pinConfigured, bindingAddress, sessionId, expiresUtcMs }`. |
 
 ### 5.2 Market Data, Watchlist & Resync Snapshots
 
@@ -451,8 +456,8 @@ Every market-data, overlay, watchlist item, and signal payload **must** embed a 
 
 ### 7.1 Upgrade Handshake Security
 During the HTTP Upgrade request for `GET /ws`:
-1. Fastify validates `Origin` against the allowed same-origin host/port (blocking cross-origin WS hijacking).
-2. When LAN mode is enabled, the upgrade handler validates the `httpOnly` session cookie before completing the upgrade—returning HTTP `401` on invalid/missing sessions.
+1. Fastify validates `Host`, `Origin`, and `Sec-Fetch-Site` against the allowed same-origin host/port (blocking DNS-rebinding and cross-origin WS hijacking).
+2. When remote/LAN/VPS auth is enabled, the upgrade handler validates the `HttpOnly` session cookie (or `Authorization: Bearer` opaque session token) before completing the upgrade—returning HTTP `401` on invalid/missing sessions.
 
 ### 7.2 Subscribable Topics
 

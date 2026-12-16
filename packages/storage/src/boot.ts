@@ -3,12 +3,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import type { AuditVerifyResult, Clock, ErrorCode, RiskState } from '@liqora/contracts';
+import type {
+  AuditVerifyResult,
+  Clock,
+  ErrorCode,
+  RiskState,
+  SqliteWalStatus,
+} from '@liqora/contracts';
 import {
+  BackupIntegrityManager,
+  type CreateVerifiedBackupOptions,
+  type CreateVerifiedBackupResult,
+} from './backup-manager.js';
+import {
+  checkpointWal,
   createOnlineBackup,
+  getWalFileStatus,
   openSqliteConnection,
   resolveDataDir,
   runQuickCheck,
+  type WalCheckpointMode,
+  type WalCheckpointResult,
 } from './connection.js';
 import { AttachmentStore } from './attachment-store.js';
 import { AiExplanationRepo } from './repos/ai-explanation-repo.js';
@@ -76,8 +91,13 @@ export interface StorageRuntime {
     readonly turbo: TurboRepo;
   };
   readonly attachmentStore: AttachmentStore | undefined;
+  readonly backupManager: BackupIntegrityManager | undefined;
+  readonly schemaVersion: number;
   quickCheck(): string;
+  getWalStatus(): SqliteWalStatus;
+  checkpointWal(mode?: WalCheckpointMode): WalCheckpointResult;
   createBackup(destPath: string): Promise<string>;
+  createVerifiedBackup(options?: CreateVerifiedBackupOptions): Promise<CreateVerifiedBackupResult>;
   close(): void;
 }
 
@@ -231,6 +251,21 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
     const attachmentStore = resolvedAttachmentsDir
       ? new AttachmentStore({ attachmentsRootDir: resolvedAttachmentsDir })
       : undefined;
+    const resolvedBackupRoot =
+      options.backupDir ??
+      (conn.isMemory
+        ? undefined
+        : path.join(path.dirname(path.resolve(resolvedDbPath)), 'backups'));
+    const backupManager = resolvedBackupRoot
+      ? new BackupIntegrityManager({
+          backupRootDir: resolvedBackupRoot,
+          clock,
+          ...(attachmentStore ? { attachmentStore } : {}),
+        })
+      : undefined;
+    const schemaVersionRow = conn.sqlite
+      .prepare('SELECT COUNT(*) AS count FROM schema_migrations')
+      .get() as { count: number };
     const journalRepo = new JournalRepo(conn.sqlite, auditRepo, clock, attachmentStore);
     const alertsRepo = new AlertsRepo(conn.sqlite, auditRepo, clock);
     const turboRepo = new TurboRepo(conn.sqlite, auditRepo, riskStateRepo, clock);
@@ -263,9 +298,29 @@ export async function bootStorage(options: BootStorageOptions = {}): Promise<Sto
         turbo: turboRepo,
       },
       attachmentStore,
+      backupManager,
+      schemaVersion: schemaVersionRow.count,
       quickCheck: () => runQuickCheck(conn.sqlite),
+      getWalStatus: () => getWalFileStatus(conn.sqlite, conn.dbPath),
+      checkpointWal: (mode?: WalCheckpointMode) => checkpointWal(conn.sqlite, mode),
       createBackup: (destPath: string) => createOnlineBackup(conn.sqlite, destPath),
+      createVerifiedBackup: async (backupOptions?: CreateVerifiedBackupOptions) => {
+        if (!backupManager) {
+          throw new StorageBootError(
+            'backup',
+            'Verified backups require a file-backed database or configured backupDir.',
+          );
+        }
+        return backupManager.createVerifiedBackup(conn.sqlite, backupOptions);
+      },
       close: () => {
+        if (!conn.isMemory) {
+          try {
+            checkpointWal(conn.sqlite, 'TRUNCATE');
+          } catch {
+            // Best-effort WAL checkpoint during shutdown
+          }
+        }
         conn.sqlite.close();
       },
     };

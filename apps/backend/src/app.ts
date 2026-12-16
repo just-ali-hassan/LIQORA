@@ -26,8 +26,10 @@ import {
 } from '@liqora/market-data';
 import { bootStorage, resolveDataDir, type StorageRuntime } from '@liqora/storage';
 import {
+  isLoopbackHost,
   loadBackendConfig,
   resolveBackendGeminiApiKey,
+  resolveBackendPinHash,
   resolveBackendTelegramConfig,
   type BackendConfig,
 } from './config.js';
@@ -36,6 +38,7 @@ import { buildErrorEnvelope, registerSecurityHooks } from './plugins/security.js
 import { registerAlertRoutes } from './routes/alerts.js';
 import { registerAnalysisRoutes } from './routes/analysis.js';
 import { registerAuditRoutes } from './routes/audit.js';
+import { registerAuthRoutes } from './routes/auth.js';
 import { registerBacktestReplayRoutes } from './routes/backtest-replay.js';
 import { registerExecutionRoutes } from './routes/execution.js';
 import { registerJournalRoutes } from './routes/journal.js';
@@ -48,6 +51,7 @@ import { registerSystemRoutes } from './routes/system.js';
 import { registerTurboRoutes } from './routes/turbo.js';
 import { AlertDispatcher, type ChannelRateLimitConfig } from './services/alert-dispatcher.js';
 import { AnalysisService } from './services/analysis-service.js';
+import { AuthService } from './services/auth-service.js';
 import { BacktestService } from './services/backtest-service.js';
 import { LiqoraEventBus } from './services/event-bus.js';
 import { ExecutionService, type ExecutionServiceOptions } from './services/execution-service.js';
@@ -93,6 +97,7 @@ export interface CreateBackendAlertDispatcherOptions {
 export interface CreateBackendAppOptions {
   config?: BackendConfig;
   configOverrides?: Partial<BackendConfig>;
+  pinHash?: string;
   clock?: Clock;
   dbPath?: string;
   migrationsDir?: string;
@@ -115,6 +120,7 @@ export interface BackendAppHandle {
   readonly config: BackendConfig;
   readonly clock: Clock;
   readonly storage: StorageRuntime;
+  readonly authService: AuthService;
   readonly marketAdapter: HybridMarketDataRouter;
   readonly ringBuffer: CandleRingBuffer;
   readonly eventBus: LiqoraEventBus;
@@ -138,12 +144,35 @@ export async function createBackendApp(
 ): Promise<BackendAppHandle> {
   const clock: Clock = options.clock ?? { nowUtcMs: () => Date.now() };
   const startedAtUtcMs = clock.nowUtcMs();
+  const effectiveOverrides: Partial<BackendConfig> | undefined =
+    options.pinHash !== undefined
+      ? {
+          pinConfigured: true,
+          ...options.configOverrides,
+        }
+      : options.configOverrides;
   const config =
     options.config ??
     loadBackendConfig({
       checkGitHygiene: false,
-      ...(options.configOverrides ? { overrides: options.configOverrides } : {}),
+      ...(effectiveOverrides ? { overrides: effectiveOverrides } : {}),
     });
+
+  const resolvedPinHash =
+    options.pinHash ?? (config.pinConfigured ? resolveBackendPinHash() : undefined);
+  const authRequired =
+    config.lanModeEnabled || !isLoopbackHost(config.host) || config.liveTradingEnabled;
+
+  if (config.allowInsecureLanHttp && config.liveTradingEnabled) {
+    throw new Error(
+      'Fail-closed boot error: LIVE_TRADING_ENABLED=true is forbidden when ALLOW_INSECURE_LAN_HTTP=true.',
+    );
+  }
+  if (authRequired && (!resolvedPinHash || resolvedPinHash.trim().length === 0)) {
+    throw new Error(
+      'Fail-closed boot error: Remote/LAN/Live auth requires LIQORA_PIN_HASH to be configured.',
+    );
+  }
 
   const logger = createBackendLogger({
     nodeEnv: config.nodeEnv,
@@ -324,6 +353,27 @@ export async function createBackendApp(
     windowMs: 60_000,
   });
 
+  const authPinRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 5,
+    windowMs: 5 * 60_000,
+  });
+
+  const backupRateLimiter = new SlidingWindowRateLimiter({
+    clock,
+    maxRequests: 10,
+    windowMs: 60_000,
+  });
+
+  const authService = new AuthService({
+    clock,
+    authRequired,
+    pinHash: resolvedPinHash,
+    auditRepo: storage.repos.audit,
+    trustProxyTls: config.trustProxyTls,
+    allowInsecureLanHttp: config.allowInsecureLanHttp,
+  });
+
   let watchlistSymbols: readonly string[] = [...STARTER_WATCHLIST_SYMBOLS];
 
   const backtestService = new BacktestService({
@@ -416,6 +466,7 @@ export async function createBackendApp(
   const app = fastify({
     loggerInstance: logger,
     bodyLimit: 262_144, // 256 KB global cap (`API.md §3.1`)
+    trustProxy: config.trustProxyTls ? ['127.0.0.1', '::1', 'loopback'] : false,
     logController: new fastify.LogController({ disableRequestLogging: true }),
   });
 
@@ -428,8 +479,8 @@ export async function createBackendApp(
     },
   });
 
-  // Security headers, X-Request-Id (req_<ULID>), Host/Origin DNS-rebinding guard, Cache-Control: no-store
-  registerSecurityHooks(app, config, clock);
+  // Security headers, X-Request-Id (req_<ULID>), Host/Origin DNS-rebinding guard, Owner Auth, Cache-Control: no-store
+  registerSecurityHooks(app, config, clock, authService);
 
   // Sanitized global error handler (`API.md §2.5`)
   app.setErrorHandler((err, request, reply) => {
@@ -560,6 +611,13 @@ export async function createBackendApp(
     }
   }
 
+  registerAuthRoutes(app, {
+    config,
+    clock,
+    authService,
+    authPinRateLimiter,
+  });
+
   registerSystemRoutes(app, {
     config,
     clock,
@@ -567,6 +625,7 @@ export async function createBackendApp(
     marketAdapter,
     ringBuffer,
     aiService,
+    backupRateLimiter,
     getWatchlistSymbols: () => watchlistSymbols,
     startedAtUtcMs,
   });
@@ -805,6 +864,7 @@ export async function createBackendApp(
     closed = true;
     unsubAlerts();
     turboService.dispose();
+    authService.dispose();
     if (mockTickerTimer !== null) {
       clearInterval(mockTickerTimer);
       mockTickerTimer = null;
@@ -823,6 +883,7 @@ export async function createBackendApp(
     config,
     clock,
     storage,
+    authService,
     marketAdapter,
     ringBuffer,
     eventBus,

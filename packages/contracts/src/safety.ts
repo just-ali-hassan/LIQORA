@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DecimalStringSchema, UtcMsSchema } from './common.js';
+import { BackupSummarySchema, SqliteWalStatusSchema } from './ops-auth.js';
 import { DataProvenanceSchema } from './provenance.js';
 
 /**
@@ -131,6 +132,9 @@ export const SystemHealthSchema = z.object({
   candleCache: CandleCacheDiagnosticsSchema.optional(),
   binanceThrottler: BinanceThrottlerDiagnosticsSchema.optional(),
   ai: AiServiceStatusSchema.optional(),
+  schemaVersion: z.number().int().nonnegative().optional(),
+  walStatus: SqliteWalStatusSchema.optional(),
+  backupSummary: BackupSummarySchema.optional(),
 });
 export type SystemHealth = z.infer<typeof SystemHealthSchema>;
 

@@ -104,7 +104,7 @@ function parseDotEnvFile(filePath: string): Record<string, string> {
   return result;
 }
 
-function isLoopbackHost(host: string): boolean {
+export function isLoopbackHost(host: string): boolean {
   const normalized = host.trim().toLowerCase();
   return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1';
 }
@@ -155,7 +155,7 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
   const binanceRestBaseUrl = options.overrides?.binanceRestBaseUrl ?? parsed.BINANCE_REST_BASE_URL;
   const binanceWsBaseUrl = options.overrides?.binanceWsBaseUrl ?? parsed.BINANCE_WS_BASE_URL;
 
-  // Fail-closed security invariants (`AUTHENTICATION_AND_SECURITY.md §4`)
+  // Fail-closed security invariants (`AUTHENTICATION_AND_SECURITY.md §3.1, §4`)
   if (allowInsecureLanHttp && liveTradingEnabled) {
     throw new Error(
       'Fail-closed boot error: LIVE_TRADING_ENABLED=true is forbidden when ALLOW_INSECURE_LAN_HTTP=true.',
@@ -175,6 +175,25 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
     }
   }
 
+  if (lanModeEnabled) {
+    if (!pinConfigured) {
+      throw new Error(
+        'Fail-closed boot error: LAN_MODE_ENABLED=true requires LIQORA_PIN_HASH to be configured.',
+      );
+    }
+    if (!trustProxyTls && !allowInsecureLanHttp) {
+      throw new Error(
+        'Fail-closed boot error: LAN_MODE_ENABLED=true requires TRUST_PROXY_TLS=true or dev-only ALLOW_INSECURE_LAN_HTTP=true.',
+      );
+    }
+  }
+
+  if (liveTradingEnabled && !pinConfigured) {
+    throw new Error(
+      'Fail-closed boot error: LIVE_TRADING_ENABLED=true requires LIQORA_PIN_HASH to be configured.',
+    );
+  }
+
   const allowedHosts = options.overrides?.allowedHosts ?? [
     ...new Set(
       parsed.ALLOWED_HOSTS.split(',')
@@ -188,6 +207,12 @@ export function loadBackendConfig(options: LoadBackendConfigOptions = {}): Backe
   const configuredOrigins = parsed.PUBLIC_ORIGIN.split(',')
     .map((item) => item.trim().toLowerCase())
     .filter((item) => item.length > 0);
+
+  if (!isLoopbackHost(host) && (allowedHosts.length === 0 || configuredOrigins.length === 0)) {
+    throw new Error(
+      `Fail-closed boot error: Non-loopback host (${host}) requires non-empty ALLOWED_HOSTS and PUBLIC_ORIGIN.`,
+    );
+  }
 
   const allowedOrigins = options.overrides?.allowedOrigins ?? [
     ...new Set([...configuredOrigins, defaultOrigin, localhostOrigin]),
@@ -299,4 +324,20 @@ export function resolveBackendTestnetBrokerCredentials(
     return { apiKey, apiSecret };
   }
   return undefined;
+}
+
+/**
+ * Resolves backend-only `LIQORA_PIN_HASH` from process env or `.env.local`
+ * without ever attaching it to `BackendConfig`.
+ */
+export function resolveBackendPinHash(
+  envFilePath: string = path.resolve(process.cwd(), '.env.local'),
+): string | undefined {
+  const fromProcess = process.env['LIQORA_PIN_HASH']?.trim();
+  if (fromProcess && fromProcess.length > 0) {
+    return fromProcess;
+  }
+  const fileEnv = parseDotEnvFile(envFilePath);
+  const fromFile = fileEnv['LIQORA_PIN_HASH']?.trim();
+  return fromFile && fromFile.length > 0 ? fromFile : undefined;
 }

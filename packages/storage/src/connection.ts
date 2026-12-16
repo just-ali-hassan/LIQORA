@@ -120,6 +120,81 @@ export function runQuickCheck(sqlite: Database.Database): string {
 }
 
 /**
+ * Executes full `PRAGMA integrity_check;` and returns `'ok'` when healthy.
+ */
+export function runIntegrityCheck(sqlite: Database.Database): string {
+  const rows = sqlite.pragma('integrity_check') as Array<Record<string, unknown>>;
+  if (rows.length !== 1) {
+    return rows.map((row) => Object.values(row).join(',')).join('; ');
+  }
+  const first = rows[0];
+  if (!first) {
+    return 'empty';
+  }
+  const value = Object.values(first)[0];
+  return typeof value === 'string' ? value : String(value);
+}
+
+export type WalCheckpointMode = 'PASSIVE' | 'FULL' | 'RESTART' | 'TRUNCATE';
+
+export interface WalCheckpointResult {
+  readonly busy: number;
+  readonly log: number;
+  readonly checkpointed: number;
+}
+
+/**
+ * Flushes SQLite WAL frames cleanly (`SETUP.md §6.2`).
+ */
+export function checkpointWal(
+  sqlite: Database.Database,
+  mode: WalCheckpointMode = 'TRUNCATE',
+): WalCheckpointResult {
+  const rows = sqlite.pragma(`wal_checkpoint(${mode})`) as Array<{
+    busy: number;
+    log: number;
+    checkpointed: number;
+  }>;
+  const first = rows[0];
+  return {
+    busy: first?.busy ?? 0,
+    log: first?.log ?? 0,
+    checkpointed: first?.checkpointed ?? 0,
+  };
+}
+
+export interface WalFileStatus {
+  readonly journalMode: string;
+  readonly walExists: boolean;
+  readonly walByteSize: number;
+  readonly shmExists: boolean;
+}
+
+export function getWalFileStatus(sqlite: Database.Database, dbPath: string): WalFileStatus {
+  const journalMode = String(sqlite.pragma('journal_mode', { simple: true })).toLowerCase();
+  if (dbPath === ':memory:') {
+    return {
+      journalMode,
+      walExists: false,
+      walByteSize: 0,
+      shmExists: false,
+    };
+  }
+  const resolved = path.resolve(dbPath);
+  const walPath = `${resolved}-wal`;
+  const shmPath = `${resolved}-shm`;
+  const walExists = fs.existsSync(walPath);
+  const walByteSize = walExists ? fs.statSync(walPath).size : 0;
+  const shmExists = fs.existsSync(shmPath);
+  return {
+    journalMode,
+    walExists,
+    walByteSize,
+    shmExists,
+  };
+}
+
+/**
  * Creates a safe WAL-consistent online SQLite backup via `better-sqlite3`'s online backup API (`DATABASE.md §9`).
  */
 export async function createOnlineBackup(

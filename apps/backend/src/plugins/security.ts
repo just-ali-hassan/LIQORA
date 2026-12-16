@@ -2,8 +2,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ulid } from 'ulid';
 import type { ApiErrorResponse, Clock } from '@liqora/contracts';
 import type { BackendConfig } from '../config.js';
+import type { AuthService } from '../services/auth-service.js';
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const PUBLIC_AUTH_PATHS = new Set(['/api/v1/auth/pin', '/api/v1/auth/session']);
 
 const NO_STORE_PREFIXES = [
   '/api/v1/system',
@@ -104,8 +106,9 @@ export function registerSecurityHooks(
   app: FastifyInstance,
   config: BackendConfig,
   clock: Clock,
+  authService?: AuthService,
 ): void {
-  // Generate req_<ULID> and echo X-Request-Id + CSP/security headers + Host/Origin DNS-rebinding guard
+  // Generate req_<ULID> and echo X-Request-Id + CSP/security headers + Host/Origin DNS-rebinding guard + Owner Auth
   app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
     const reqId = `req_${ulid(clock.nowUtcMs())}`;
     request.id = reqId;
@@ -116,6 +119,7 @@ export function registerSecurityHooks(
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
     );
     reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header(
       'Permissions-Policy',
@@ -138,29 +142,72 @@ export function registerSecurityHooks(
         .send(buildErrorEnvelope('UNAUTHORIZED', 'Forbidden Host header.', reqId));
     }
 
+    if (config.trustProxyTls && !config.allowInsecureLanHttp) {
+      const rawProto = request.headers['x-forwarded-proto'];
+      const proto =
+        typeof rawProto === 'string' ? rawProto.split(',')[0]?.trim().toLowerCase() : undefined;
+      if (proto !== undefined && proto !== 'https') {
+        return reply
+          .code(403)
+          .send(buildErrorEnvelope('UNAUTHORIZED', 'HTTPS required behind TLS proxy.', reqId));
+      }
+    }
+
     const isUpgrade =
       urlPath === '/ws' ||
       (typeof request.headers.upgrade === 'string' &&
         request.headers.upgrade.toLowerCase() === 'websocket');
-    const requiresOriginCheck = isUpgrade || STATE_CHANGING_METHODS.has(request.method);
+    const isApiRoute = urlPath.startsWith('/api/');
+    const originHeader =
+      typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
+    const requiresOriginCheck =
+      isUpgrade ||
+      STATE_CHANGING_METHODS.has(request.method) ||
+      (isApiRoute && originHeader !== undefined);
 
     if (requiresOriginCheck) {
-      const originHeader =
-        typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
       if (!isOriginAllowed(originHeader, config, boundPort)) {
         return reply
           .code(403)
           .send(buildErrorEnvelope('UNAUTHORIZED', 'Forbidden Origin header.', reqId));
       }
 
-      const secFetchSite =
-        typeof request.headers['sec-fetch-site'] === 'string'
-          ? request.headers['sec-fetch-site'].toLowerCase()
-          : undefined;
-      if (secFetchSite !== undefined && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-        return reply
-          .code(403)
-          .send(buildErrorEnvelope('UNAUTHORIZED', 'Forbidden cross-site request.', reqId));
+      if (originHeader !== undefined) {
+        reply.header('Vary', 'Origin');
+      }
+
+      if (isUpgrade || STATE_CHANGING_METHODS.has(request.method)) {
+        const secFetchSite =
+          typeof request.headers['sec-fetch-site'] === 'string'
+            ? request.headers['sec-fetch-site'].toLowerCase()
+            : undefined;
+        if (
+          secFetchSite !== undefined &&
+          secFetchSite !== 'same-origin' &&
+          secFetchSite !== 'none'
+        ) {
+          return reply
+            .code(403)
+            .send(buildErrorEnvelope('UNAUTHORIZED', 'Forbidden cross-site request.', reqId));
+        }
+      }
+    }
+
+    if (authService?.isAuthRequired) {
+      const requiresAuth = isUpgrade || (isApiRoute && !PUBLIC_AUTH_PATHS.has(urlPath));
+      if (requiresAuth) {
+        const session = authService.authenticateRequest({
+          cookie: typeof request.headers.cookie === 'string' ? request.headers.cookie : undefined,
+          authorization:
+            typeof request.headers.authorization === 'string'
+              ? request.headers.authorization
+              : undefined,
+        });
+        if (!session) {
+          return reply
+            .code(401)
+            .send(buildErrorEnvelope('UNAUTHORIZED', 'Owner authentication required.', reqId));
+        }
       }
     }
   });

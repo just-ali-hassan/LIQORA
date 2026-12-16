@@ -1,10 +1,22 @@
 export {
+  isLoopbackHost,
   loadBackendConfig,
   resolveBackendGeminiApiKey,
+  resolveBackendPinHash,
   resolveBackendTelegramConfig,
   type BackendConfig,
   type LoadBackendConfigOptions,
 } from './config.js';
+export {
+  AuthService,
+  hashPinScrypt,
+  isSupportedPinHashFormat,
+  verifyPinScrypt,
+  type AuthServiceOptions,
+  type AuthenticatedSessionView,
+  type LoginAttemptResult,
+  type ServerSessionRecord,
+} from './services/auth-service.js';
 export {
   LOGGER_REDACT_PATHS,
   createBackendLogger,

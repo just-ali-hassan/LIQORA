@@ -9,12 +9,24 @@ async function startServer(): Promise<void> {
     mockTickIntervalMs: 2_000,
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     handle.app.log.info({ signal }, 'Graceful shutdown initiated');
+    const forceTimer = setTimeout(() => {
+      handle.app.log.error({ signal }, 'Graceful shutdown timed out; forcing exit');
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref?.();
     try {
       await handle.close();
+      clearTimeout(forceTimer);
       process.exit(0);
     } catch (error) {
+      clearTimeout(forceTimer);
       handle.app.log.error(
         { error: error instanceof Error ? error.message : String(error) },
         'Shutdown error',

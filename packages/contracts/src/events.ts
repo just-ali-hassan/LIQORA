@@ -71,6 +71,7 @@ export const AuditEventTypeSchema = z.enum([
   'TurboAutoDisarmed',
   'TurboEvaluationBlocked',
   'TurboDispatchAttempted',
+  'BackupCreated',
   'SystemError',
 ]);
 export type AuditEventType = z.infer<typeof AuditEventTypeSchema>;
@@ -113,6 +114,7 @@ export const AuditVerifyResultSchema = z.object({
   checkedRows: z.number().int().nonnegative(),
   lastSeq: z.number().int().nonnegative(),
   brokenAtSeq: z.number().int().positive().nullable(),
+  brokenAtEventId: z.string().nullable().optional(),
   reason: z.string().nullable(),
 });
 export type AuditVerifyResult = z.infer<typeof AuditVerifyResultSchema>;
